@@ -6,6 +6,8 @@ $go = Join-Path $PSScriptRoot '.tools\go\bin\go.exe'
 if (!(Test-Path -LiteralPath $go)) { $go = (Get-Command go.exe -ErrorAction Stop).Source }
 Push-Location -LiteralPath $PSScriptRoot
 try {
+    $version = (Get-Content -Raw -LiteralPath 'app\VERSION').Trim()
+    if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid app/VERSION' }
     if ((& $Frpc --version) -ne '0.71.0') { throw 'Expected frpc 0.71.0' }
     New-Item -ItemType Directory -Path 'dist\ptun' -Force | Out-Null
     & $go tool rsrc -arch amd64 -manifest app/web/ptun.manifest -ico app/web/ptun.ico -o app/rsrc_windows_amd64.syso
@@ -26,7 +28,9 @@ try {
     Set-Content -LiteralPath 'dist\ptun\NOTICE.txt' -Value ($notices -join [Environment]::NewLine) -Encoding utf8
     $files = @('ptun.exe','frpc.exe','README.md','LICENSE-frp.txt','NOTICE.txt') | ForEach-Object {Join-Path 'dist\ptun' $_}
     Compress-Archive -LiteralPath $files -DestinationPath 'dist\ptun-win64.zip' -Force
-    Get-FileHash -LiteralPath 'dist\ptun-win64.zip'
+    $archive = "dist\ptun-v$version-win64.zip"
+    Copy-Item -LiteralPath 'dist\ptun-win64.zip' -Destination $archive -Force
+    Get-FileHash -LiteralPath $archive
 } finally {
     Pop-Location
 }

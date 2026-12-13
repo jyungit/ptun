@@ -177,3 +177,16 @@ body[data-role=B] .aOnly{display:none}
 @media(max-width:920px){:root{--pad:18px}.connection{gap:14px;grid-template-columns:216px 1fr 140px}.heroText{width:53%}#desc{font-size:13px}.transport i:last-child{margin-left:0}.card{border-radius:13px}th:first-child,td:first-child{padding-left:15px}th:last-child,td:last-child{padding-right:15px}}
 @media(max-width:780px){.connection{grid-template-columns:1fr 155px}.connection .field{grid-column:1 / -1;grid-row:2}.tag,#trayNote{display:none}.heroText{padding-inline:18px}nav button{padding-inline:7px}.heroText h1{font-size:24px}td,th{padding-inline:6px}td{font-size:13px}.mappings .cardHead{padding-inline:15px}}
 @media(max-width:530px){.network,#saved{display:none}.heroText{width:100%}.brand{font-size:22px}.brand svg{width:28px;height:28px}nav button{font-size:12px;gap:3px}nav button i{display:none}.roles button{padding-inline:4px}.connection{display:flex;flex-direction:column;align-items:stretch}.transport .smallTitle{display:none}}
+.version{padding:2px 7px;border-radius:6px;background:#edf2ff;color:#4e65cc;font-size:12px;font-weight:600;line-height:1.5;margin:5px 0 0 6px}
+#picker select{min-width:0;flex:1;background:transparent;font:inherit;color:inherit;outline:none;border:0;cursor:pointer}
+#picker select:disabled{color:var(--sub);cursor:default}
+#picker .input>i{color:var(--blue)}
+#picker .input{border-color:#ccd9fb;background:#f7f9ff}
+#picker .input:focus-within{border-color:var(--blue)}
+#pickerHint{margin-top:6px;font-size:12px}
+#pickerHint:empty{display:none}
+#serviceCount{color:var(--sub);font-weight:400;font-size:12px}
+.pickerHead{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.pickerHead label{margin:0;gap:9px}
+.pickerHead button{padding-block:0}
+@media(max-width:510px){.version{display:none}}

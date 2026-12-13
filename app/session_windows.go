@@ -41,6 +41,9 @@ type session struct {
 	first                            chan struct{}
 	endpoint                         netip.AddrPort
 	lastExchange, lastMapping, since time.Time
+	signalAddr                       string
+	signalConfig                     *tls.Config
+	addListener                      func(string, mapping) (settings, error)
 	lease                            string
 	cancel                           context.CancelFunc
 	done                             chan struct{}
@@ -263,7 +266,7 @@ func sidecarConfig(c settings, key pairKey, port int) (string, []string) {
 	return header + fmt.Sprintf("[[visitors]]\nname = %q\nserverName = %q\nbindAddr = \"127.0.0.1\"\nbindPort = %d\n", key.name()+"-a", key.name(), port) + shared, env
 }
 
-func (s *session) run(ctx context.Context, dir string, c settings) error {
+func (s *session) withSignal(ctx context.Context, dir string, c settings, lookup func(context.Context) error) error {
 	server := c.Role == "B"
 	key, err := parsePair(c.Pair)
 	if err != nil {
@@ -306,9 +309,20 @@ func (s *session) run(ctx context.Context, dir string, c settings) error {
 		}
 	}
 	l.Close()
-	p := frpcProcess{env: env, session: s}
+	p := frpcProcess{env: env, session: s, lookupOnly: lookup != nil}
+	if !server {
+		s.mu.Lock()
+		s.signalAddr, s.signalConfig = loopback(port), tc
+		s.mu.Unlock()
+	}
+	if server {
+		p.services = publishedServices(c.Services)
+	}
 	s.setFRP("connecting")
 	return p.run(ctx, tc, server, file.Name(), port, func(ctx context.Context, store *endpointStore) error {
+		if lookup != nil {
+			return lookup(ctx)
+		}
 		if server {
 			return serve(ctx, tc, c, store, s)
 		}
@@ -331,7 +345,7 @@ func (s *session) launch(dir string, c settings) {
 	go func() {
 		defer close(s.done)
 		defer cancel()
-		err := s.run(ctx, dir, c)
+		err := s.withSignal(ctx, dir, c, nil)
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if ctx.Err() == nil {

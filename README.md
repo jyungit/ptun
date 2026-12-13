@@ -1,6 +1,8 @@
 # ptun
 
-Windows x64 点对点 TCP 隧道。两端用 FRP STCP 交换连接地址，多个本地 TCP 端口共享一组 QUIC 连接。参见 [使用说明](docs/README.md)、[主界面](docs/ptun-preview.png) 和 [设置](docs/ptun-settings.png)。
+Windows x64 点对点 TCP 隧道。两端用 FRP STCP 交换连接地址，多个本地 TCP 端口共享一组 QUIC 连接。参见 [使用说明](docs/README.md)、[主界面](docs/ptun-preview.png)、[添加映射端口](docs/ptun-services.png) 和 [设置](docs/ptun-settings.png)。
+
+在 A 端填好 FRP 配置并粘贴配对码后，打开 **添加映射端口** 即可选择 B 端已启用的服务。弹窗每次打开时获取一次列表。选择服务会自动填入名称和端口，本地端口可以调整。隧道运行期间也能添加新映射。
 
 ## 为什么做 ptun
 
@@ -29,7 +31,7 @@ Windows x64 点对点 TCP 隧道。两端用 FRP STCP 交换连接地址，多�
 .\build.ps1
 ```
 
-输出程序为 `dist\ptun\ptun.exe`，分发包为 `dist\ptun-win64.zip`。构建脚本优先使用 `.tools\go\bin\go.exe`，也支持系统 PATH 中的 Go 1.26.12。图标资源工具 rsrc 的版本已固定在 Go 模块中。默认使用 `.tools\frp\frpc.exe`，也可以传入 `-Frpc` 指定 FRP 0.71.0 客户端。
+输出程序为 `dist\ptun\ptun.exe`，版本号由 `app/VERSION` 统一管理。构建脚本生成 `dist\ptun-v<版本号>-win64.zip` 并保留 `dist\ptun-win64.zip`。构建脚本优先使用 `.tools\go\bin\go.exe`，也支持系统 PATH 中的 Go 1.26.12。图标资源工具 rsrc 的版本已固定在 Go 模块中。默认使用 `.tools\frp\frpc.exe`，也可以传入 `-Frpc` 指定 FRP 0.71.0 客户端。
 
 ## 验证
 

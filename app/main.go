@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -23,6 +24,10 @@ import (
 func main() {
 	if len(os.Args) == 1 {
 		desktop()
+		return
+	}
+	if os.Args[1] == "--version" || os.Args[1] == "-version" {
+		fmt.Println("ptun v" + version)
 		return
 	}
 	server := flag.Bool("server", false, "run on B")
@@ -188,12 +193,21 @@ func serve(ctx context.Context, tc *tls.Config, opts settings, store *endpointSt
 	}
 }
 
+func bindLocal(port int) (*net.TCPListener, error) {
+	local := loopback(port)
+	l, err := net.ListenTCP("tcp4", net.TCPAddrFromAddrPort(netip.MustParseAddrPort(local)))
+	if err != nil {
+		return nil, fmt.Errorf("无法监听 %s，请检查端口占用或更换本地端口。%w", local, err)
+	}
+	return l, nil
+}
+
 func client(ctx context.Context, tc *tls.Config, opts settings, sess *session) error {
 	// Bind the full set before starting workers. A conflict rolls back every
 	// earlier bind and never leaves a partially running configuration.
 	rules := opts.active()
-	if len(rules) == 0 || opts.Lanes < 1 || opts.Lanes > maxLanes {
-		return errors.New("无有效映射或 QUIC 路数超出范围")
+	if opts.Lanes < 1 || opts.Lanes > maxLanes {
+		return errors.New("QUIC 路数超出范围")
 	}
 	var listeners []*net.TCPListener
 	closeAll := func() {
@@ -201,20 +215,18 @@ func client(ctx context.Context, tc *tls.Config, opts settings, sess *session) e
 			l.Close()
 		}
 	}
-	defer closeAll()
-	for _, m := range rules {
-		local := loopback(m.Local)
-		l, err := net.ListenTCP("tcp4", net.TCPAddrFromAddrPort(netip.MustParseAddrPort(local)))
-		if err != nil {
-			return fmt.Errorf("无法监听 %s，请检查端口占用或更换本地端口。%w", local, err)
-		}
-		listeners = append(listeners, l)
-	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	var wg sync.WaitGroup
 	defer wg.Wait()
+	defer closeAll()
 	defer cancel(nil)
-	context.AfterFunc(ctx, closeAll)
+	for _, m := range rules {
+		l, err := bindLocal(m.Local)
+		if err != nil {
+			return err
+		}
+		listeners = append(listeners, l)
+	}
 	slots := make([]atomic.Pointer[quic.Conn], opts.Lanes)
 	var next atomic.Uint32
 	for i := range slots {
@@ -255,8 +267,7 @@ func client(ctx context.Context, tc *tls.Config, opts settings, sess *session) e
 			}
 		})
 	}
-	for i, l := range listeners {
-		m := rules[i]
+	startListener := func(l *net.TCPListener, m mapping) {
 		wg.Go(func() {
 			for {
 				tcp, err := l.AcceptTCP()
@@ -297,6 +308,38 @@ func client(ctx context.Context, tc *tls.Config, opts settings, sess *session) e
 				})
 			}
 		})
+	}
+	for i, l := range listeners {
+		startListener(l, rules[i])
+	}
+	if sess != nil {
+		// Unregister before closing listeners or waiting on the worker group.
+		// Existing TCP sessions and QUIC paths are untouched by a new mapping.
+		sess.mu.Lock()
+		sess.addListener = func(dir string, m mapping) (settings, error) {
+			if ctx.Err() != nil {
+				return settings{}, errors.New("隧道正在停止")
+			}
+			next := opts
+			next.Mappings = append(slices.Clone(opts.Mappings), m)
+			if err := checkRules(next.Mappings, false); err != nil {
+				return settings{}, err
+			}
+			l, err := bindLocal(m.Local)
+			if err != nil {
+				return settings{}, err
+			}
+			if err = saveSettings(dir, next); err != nil {
+				l.Close()
+				return settings{}, errors.New("保存失败，已释放新端口")
+			}
+			listeners = append(listeners, l)
+			opts = next
+			startListener(l, m)
+			return next, nil
+		}
+		sess.mu.Unlock()
+		defer func() { sess.mu.Lock(); sess.addListener = nil; sess.mu.Unlock() }()
 	}
 	<-ctx.Done()
 	return context.Cause(ctx)

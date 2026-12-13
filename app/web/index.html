@@ -35,6 +35,7 @@
 </svg>
 <header><nav>
  <div class="brand"><!--LOGO-->ptun</div>
+ <span class="version" id="version">v__PTUN_VERSION__</span>
  <span class="tag">点对点隧道</span>
  <div class="spacer"></div>
  <button data-open="logs"><i data-icon="log"></i>运行日志</button>
@@ -74,7 +75,7 @@
  <section class="card mappings">
   <div class="cardHead">
    <h2><i data-icon="map"></i><span id="mapTitle">端口映射</span><span class="count" id="count"></span></h2>
-   <button class="small primary" id="add"><i data-icon="add"></i><span>添加映射</span></button>
+   <button class="small primary" id="add"><i data-icon="add"></i><span>添加映射端口</span></button>
   </div>
   <div class="scrollTable">
    <table><thead><tr><th>名称</th><th class="aOnly">本地端口 · A</th><th class="aOnly"></th><th id="targetHead">服务端口 · B</th><th>状态</th><th>启用</th><th>操作</th></tr></thead><tbody id="rows"></tbody></table>
@@ -86,11 +87,11 @@
  <footer><button class="text" id="hide"><i data-icon="tray"></i>收起到托盘</button><span id="trayNote">关闭窗口后继续运行</span><div class="spacer"></div><span id="saved"></span><button class="secondary" id="save"><i data-icon="save"></i>保存配置</button></footer>
 </main>
 <dialog id="logs"><h2><i data-icon="log"></i>运行日志</h2><pre id="logText"></pre><p class="hint">仅显示本次运行的最近 80 条记录。</p></dialog>
-<dialog id="help"><h2><i data-icon="help"></i>使用帮助</h2>
+<dialog id="help"><h2><i data-icon="help"></i>使用帮助 · ptun v__PTUN_VERSION__</h2>
  <h3>1　设置服务器</h3><p>在两台电脑的「设置」中输入相同的 FRP 服务器、端口和 Token。ptun 会自动启动同目录的 frpc.exe。</p>
  <h3>2　在 B 端共享服务</h3><p>选择「B 共享端」，添加本机已有服务的 TCP 端口，例如 5173。将配对码私下交给 A，放行 B 端的 UDP 直连端口，点「开始共享」。</p>
- <h3>3　在 A 端添加映射</h3><p>粘贴配对码并添加映射。例如将 A 的 15173 映射到 B 的 5173。直连后，在 A 访问 127.0.0.1:15173 就能使用这项服务。B 只允许访问已启用的端口。</p>
- <h3>4　后台运行</h3><p>系统托盘可用时，关闭窗口后隧道继续运行。单击托盘图标恢复窗口，右键可完全退出。修改配置前请先停止隧道。</p>
+ <h3>3　在 A 端选择服务</h3><p>粘贴配对码，点击「添加映射端口」。弹窗会获取 B 端已启用的服务。选择服务后确认本地端口，也可直接手动填写。连接前后都可添加映射。</p>
+ <h3>4　后台运行</h3><p>系统托盘可用时，关闭窗口后隧道继续运行。单击托盘图标恢复窗口，右键可完全退出。编辑已有映射前请先停止隧道。</p>
  <p class="info">业务数据通过 QUIC 直连传输。仅转发 TCP，入口和目标地址均为本机 127.0.0.1。</p>
 </dialog>
 <dialog id="settings">
@@ -104,7 +105,7 @@
   <label for="Token">FRP Token</label>
   <div class="input"><i data-icon="lock"></i><input id="Token" type="password" autocomplete="off" spellcheck="false" placeholder="输入服务器的 Token" maxlength="4096"><button class="bare" data-eye="Token" title="显示 Token"><i data-icon="eye"></i></button></div>
  </div>
- <p class="hint">两端填写相同的配置。FRP 只用于交换直连地址。</p>
+ <p class="hint">两端填写相同的配置。FRP 用于加密交换直连地址和共享服务列表。</p>
  <div class="divider"></div>
  <div id="laneSettings">
   <div class="cardHead"><h3>QUIC 并行连接数</h3><span class="hint">默认 4 路</span></div>
@@ -125,10 +126,15 @@
 <dialog id="rule">
  <h2><i data-icon="map"></i><span id="ruleTitle"></span></h2>
  <form id="ruleForm">
-  <div class="field"><label for="ruleName">名称（可选）</label><div class="input"><input id="ruleName" maxlength="40" autocomplete="off" placeholder="例如 开发环境"></div></div>
+  <div class="field" id="picker" hidden>
+   <div class="pickerHead"><label for="sharedService">B 端共享服务<span id="serviceCount"></span></label><button class="text" type="button" id="manual">手动输入</button></div>
+   <div class="input"><i data-icon="server"></i><select id="sharedService"></select></div>
+   <p class="hint" id="pickerHint" role="status"></p>
+  </div>
+  <div class="field" id="aliasField"><label for="ruleName">名称（可选）</label><div class="input"><input id="ruleName" maxlength="40" autocomplete="off" placeholder="例如 开发环境"></div></div>
   <div class="pairFields">
    <div class="field aOnly"><label for="localPort">A 端本地端口</label><div class="input"><input id="localPort" inputmode="numeric" maxlength="5" placeholder="15173" autocomplete="off"></div></div>
-   <div class="field"><label id="targetLabel" for="targetPort">B 端服务端口</label><div class="input"><input id="targetPort" inputmode="numeric" maxlength="5" placeholder="5173" autocomplete="off"></div></div>
+   <div class="field" id="targetField"><label id="targetLabel" for="targetPort">B 端服务端口</label><div class="input"><input id="targetPort" inputmode="numeric" maxlength="5" placeholder="5173" autocomplete="off"></div></div>
   </div>
   <p class="info" id="example"></p>
   <p class="validation" id="ruleError" role="alert"></p>

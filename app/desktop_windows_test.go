@@ -77,6 +77,7 @@ func TestNativeWindow(t *testing.T) {
  id('apply').click();
  await until(()=>!id('settings').open);
  id('add').click();
+ id('manual').click();
  id('localPort').value="%d";id('targetPort').value="5173";id('commit').click();
  await until(()=>id('rows').rows.length===1);
  id('toggle').click();

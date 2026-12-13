@@ -11,7 +11,7 @@ const icon=(node,name)=>{
 };
 let config, state={}, busy=false, dirty=false, toastTimer, formError='', revision=0;
 const server=()=>config.Role==='B';
-let lanes=4,tray=false,editing=-1,removing=-1,tableKey='';
+let lanes=4,tray=false,editing=-1,removing=-1,tableKey='',lookupId=0;
 const rules=()=>server()?config.Services:config.Mappings;
 const local=m=>server()?m.Target:m.Local;
 const enabled=()=>rules().filter(m=>m.Enabled);
@@ -117,7 +117,7 @@ function render(){
  const b=server(), running=!!state.Running, locked=running||busy, paired=!!$('Pair').value;
  const direct=!!(running && state.Paths), count=enabled().length;
  document.body.dataset.role=config.Role;
- for(const id of ['roleA','roleB','save','generate','add']) $(id).disabled=locked;
+ for(const id of ['roleA','roleB','save','generate']) $(id).disabled=locked;
  $('Pair').disabled=locked||b;
  $('Pair').placeholder=b?'请生成配对码':'粘贴 B 端生成的配对码';
  $('roleA').setAttribute('aria-pressed',!b);$('roleB').setAttribute('aria-pressed',b);
@@ -132,9 +132,11 @@ function render(){
  text('count',String(rules().length));
  text('targetHead',b?'本机端口 · B':'服务端口 · B');
  text('emptyTitle',b?'尚未共享服务':'尚未添加映射');
- text('emptyHint',b?'添加希望 A 端访问的本机 TCP 服务。':'添加一条映射，在本机访问 B 端的 TCP 服务。');
- text('listHint',running?'停止隧道后可以修改端口和连接设置。':b?'只开放已启用的本机 TCP 端口，A 端按端口号访问。':'连接后，通过 127.0.0.1 和本地端口访问 B 端服务。');
- $('add').querySelector('span').textContent=b?'添加服务':'添加映射';
+ text('emptyHint',b?'添加希望 A 端访问的本机 TCP 服务。':'添加映射时可选择 B 端共享服务，也可手动输入端口。');
+ text('listHint',running?'停止隧道后可以编辑或删除已有配置。':b?'只开放已启用的本机 TCP 端口，A 端按端口号访问。':'通过 127.0.0.1 和本地端口访问 B 端服务。');
+ $('add').hidden=running&&b;
+ $('add').disabled=busy||!!state.Stopping;
+ $('add').querySelector('span').textContent=b?'添加服务':'添加映射端口';
  text('saved',dirty?'有未保存的更改':running?'配置已保存':'');
  $('save').hidden=running;
  $('hide').hidden=!tray;
@@ -144,14 +146,15 @@ function render(){
  let desc=!config.Host||!config.Token?'首次使用，请先在设置中配置 FRP 服务器。':
  !paired?'粘贴 B 端的配对码，完成设备配对。':
  count?(b?'准备共享 '+count+' 个本机服务。':'已启用 '+count+' 条映射，可以开始连接。'):
- (b?'添加并启用要共享的本机服务。':'添加并启用要访问的端口映射。');
+ (b?'添加并启用要共享的本机服务。':'点击「添加映射端口」选择 B 端服务。');
  let issue=formError||(!dirty && state.Error)||'';
  if(!running && state.Error && !dirty){title='启动失败';desc='请根据提示调整配置后重试。';phase='problem'}
  if(running) {
   phase='wait';
   const frpProblem={auth:'FRP 认证失败，请停止后检查 Token。',unreachable:'服务器连接失败，正在重试。请检查地址和端口。',conflict:'STCP 启动失败，请检查配对码是否在其他共享端使用。',restart:'frpc 异常退出，正在自动重启。'}[state.FRP];
   if(direct){
-   phase='direct';title='已直连';desc=b?'已共享 '+count+' 个本机服务':'已启用 '+count+' 条端口映射';
+   phase='direct';title='已直连';desc=b?'已共享 '+count+' 个本机服务':
+    count?'已启用 '+count+' 条端口映射':'点击「添加映射端口」选择 B 端服务。';
    if(frpProblem) issue=frpProblem+' 当前直连仍可用。';
   }else if(frpProblem){
    title='地址通道异常';desc=frpProblem;phase='problem';
@@ -202,7 +205,7 @@ async function perform(action){
  if(!config||busy)return;
  if(action==='start'){
   if(!config.Host||!config.Token){openSettings();return}
-  if(!enabled().length){if(!rules().length)openRule();else toast('请先启用一个端口');return}
+  if(server()&&!enabled().length){if(!rules().length)openRule();else toast('请先启用一个端口');return}
  }
  busy=true;revision++;formError='';render();
  try{
@@ -282,29 +285,119 @@ function duplicate(value,except){
  return rules().some((m,i)=>i!==except&&m.Enabled&&value===local(m));
 }
 function updateExample(){
+ if($('targetField').hidden&&!$('targetPort').value){
+  text('example','选择服务后会自动使用 B 端配置的端口。你只需确认 A 端的本地端口。');
+  return;
+ }
  const t=port($('targetPort').value)||5173,l=port($('localPort').value)||15173;
  text('example',server()?'允许 A 端访问本机的 127.0.0.1:'+t+'，请确保服务已启动。':'访问本机 127.0.0.1:'+l+' 时，连接将转发到 B 端的 127.0.0.1:'+t+'。');
 }
+function showManual(message=''){
+ $('targetField').hidden=$('aliasField').hidden=false;
+ $('targetPort').readOnly=false;
+ $('manual').hidden=true;
+ $('picker').hidden=!message;
+ text('pickerHint',message);
+ text('ruleError','');
+ updateExample();
+}
+$('manual').onclick=()=>{
+ lookupId++;
+ rpc('cancelServices').catch(()=>{});
+ showManual();
+ $('targetPort').focus();
+};
+async function loadServices(){
+ const id=++lookupId, select=$('sharedService');
+ select.replaceChildren(new Option('正在获取 B 端服务…',''));
+ select.disabled=true;
+ text('serviceCount','');
+ text('pickerHint','');
+ try{
+  const c=read();
+  if(!c.Host||!c.Token)throw Error('先在设置中填写 FRP 配置');
+  if(!c.Pair.trim())throw Error('请先填写 B 端配对码');
+  await rpc('services',c);
+  // Poll only the local result of this one request, never the remote list.
+  while(id===lookupId&&$('rule').open){
+   const list=await rpc('servicesResult');
+   if(id!==lookupId||!$('rule').open)return;
+   if(list===null){await new Promise(resolve=>setTimeout(resolve,120));continue}
+   select.replaceChildren(new Option(list.length?'请选择 B 端服务':'暂无可选服务',''));
+   for(const service of list){
+    const option=new Option((service.Name||'未命名服务')+'  ·  TCP '+service.Target,String(service.Target));
+    option.dataset.name=service.Name;
+    select.add(option);
+   }
+   text('serviceCount',list.length+' 项可选');
+   select.disabled=!list.length;
+   if(!list.length)showManual('B 端暂无已启用的服务，可以手动填写。');
+   if(list.length===1){select.selectedIndex=1;select.onchange()}
+   return;
+  }
+ }catch(e){
+  if(id!==lookupId||!$('rule').open)return;
+  select.replaceChildren(new Option('手动输入',''));
+  showManual(String(e)+'。仍可手动填写端口。');
+ }
+}
+$('sharedService').onchange=()=>{
+ const option=$('sharedService').selectedOptions[0];
+ const name=$('ruleName'),target=$('targetPort'),local=$('localPort');
+ name.value=option.dataset.name||'';
+ target.value=option.value;
+ target.readOnly=!!option.value;
+ if(!local.value||local.value===local.dataset.suggested){
+  local.value=option.value;
+  local.dataset.suggested=option.value;
+ }
+ text('ruleError','');
+ updateExample();
+ if(option.value){local.focus();local.select()}
+};
+$('rule').addEventListener('close',()=>{
+ if($('rule').open||$('picker').hidden)return;
+ lookupId++;
+ $('sharedService').replaceChildren();
+ rpc('cancelServices').catch(()=>{});
+});
 function openRule(i=-1){
  editing=i;
  const m=rules()[i];
+ const adding=!server()&&!m;
+ $('picker').hidden=$('manual').hidden=!adding;
+ $('targetField').hidden=$('aliasField').hidden=adding;
  text('ruleError','');
- text('ruleTitle',(m?'编辑':'添加')+(server()?'服务':'映射'));
- text('commit',m?'确定':'添加');
+ text('ruleTitle',adding?'添加映射端口':(m?'编辑':'添加')+(server()?'服务':'映射'));
+ text('commit',m?'确定':state.Running?'保存并启用':'添加');
  $('ruleName').value=m?.Name||'';
  $('localPort').value=m?.Local||'';
+ $('localPort').dataset.suggested='';
  $('targetPort').value=m?.Target||'';
+ $('targetPort').readOnly=false;
  text('targetLabel',server()?'本机 TCP 服务端口':'B 端服务端口');
  updateExample();
  $('rule').showModal();
+ if(adding)loadServices();
 }
 $('localPort').oninput=$('targetPort').oninput=updateExample;
 $('add').onclick=()=>openRule();
-$('ruleForm').onsubmit=e=>{
+$('ruleForm').onsubmit=async e=>{
  e.preventDefault();
+ if(busy)return;
+ if($('targetField').hidden&&!$('targetPort').value){text('ruleError','请选择要访问的 B 端服务');return}
  const m={Name:$('ruleName').value.trim(),Local:server()?0:port($('localPort').value),Target:port($('targetPort').value),Enabled:rules()[editing]?.Enabled??true};
  if(!local(m)||!m.Target||local(m)>65535||m.Target>65535){text('ruleError','端口须为 1 到 65535 之间的整数');return}
  if(m.Enabled&&duplicate(local(m),editing)){text('ruleError','本机端口 '+local(m)+' 已被其他映射或服务使用');return}
+ if(state.Running){
+  busy=true;revision++;$('commit').disabled=true;
+  try{
+   config=await rpc('map',{Mappings:[m]});
+   $('rule').close();dirty=false;toast('已保存并启用 127.0.0.1:'+m.Local);
+  }catch(err){text('ruleError',String(err))}
+  finally{busy=false;$('commit').disabled=false;render()}
+  return;
+ }
  if(editing<0)rules().push(m);else rules()[editing]=m;
  $('rule').close();edit();
 };

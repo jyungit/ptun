@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 	"unsafe"
 
@@ -32,12 +33,19 @@ var networkSVG string
 //go:embed web/logo.svg
 var logoSVG string
 
+//go:embed VERSION
+var versionFile string
+
+var version = strings.TrimSpace(versionFile)
+
 func page(nonce string) string {
-	return strings.NewReplacer("/*STYLE*/", uiCSS, "<!--NETWORK-->", networkSVG, "<!--LOGO-->", logoSVG,
+	return strings.NewReplacer("__PTUN_VERSION__", version, "/*STYLE*/", uiCSS, "<!--NETWORK-->", networkSVG, "<!--LOGO-->", logoSVG,
 		"/*APP*/", strings.ReplaceAll(uiScript, "__PTUN_DOCUMENT__", nonce)).Replace(uiHTML)
 }
 
 type application struct {
+	lookup  *catalogLookup
+	lookups sync.WaitGroup
 	dir     string
 	current *session
 	tray    *tray
@@ -61,6 +69,28 @@ func (a *application) call(action string, c settings) (any, error) {
 		return nil, nil
 	case "status":
 		return a.current.snapshot(), nil
+	case "services":
+		return nil, a.beginLookup(c)
+	case "servicesResult":
+		job := a.lookup
+		if job == nil {
+			return nil, errors.New("服务查询已结束")
+		}
+		select {
+		case <-job.done:
+			a.lookup = nil
+			return job.list, job.err
+		default:
+			return nil, nil
+		}
+	case "cancelServices":
+		a.cancelLookup()
+		return nil, nil
+	case "map":
+		if len(c.Mappings) != 1 {
+			return nil, errors.New("请选择一个共享服务")
+		}
+		return a.current.mapService(a.dir, c.Mappings[0])
 	case "stop":
 		a.current.stop()
 		return a.current.snapshot(), nil
@@ -86,6 +116,8 @@ func (a *application) call(action string, c settings) (any, error) {
 	}
 }
 func (a *application) close() {
+	a.cancelLookup()
+	a.lookups.Wait()
 	if a.current == nil {
 		return
 	}

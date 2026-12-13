@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -24,8 +25,10 @@ import (
 
 // The only frpc owned by this instance is the child in its private job.
 type frpcProcess struct {
-	env     []string
-	session *session
+	lookupOnly bool
+	env        []string
+	session    *session
+	services   []sharedService
 }
 
 func (p frpcProcess) start(ctx context.Context, bin, file string) (*exec.Cmd, windows.Handle, error) {
@@ -100,6 +103,7 @@ func (p frpcProcess) supervise(ctx context.Context, bin, file string, cmd *exec.
 
 type endpointStore struct {
 	session   *session
+	services  []sharedService
 	mu        sync.RWMutex
 	addr      netip.AddrPort
 	refreshed time.Time
@@ -113,14 +117,23 @@ func (s *endpointStore) publish(a netip.AddrPort) {
 }
 
 func (s *endpointStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method != "GET" || r.URL.Path != "/endpoint" || r.URL.RawQuery != "" {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method != "GET" || r.URL.RawQuery != "" {
+		http.NotFound(w, r)
+		return
+	}
+	if r.URL.Path == "/services" && s.services != nil {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(s.services)
+		return
+	}
+	if r.URL.Path != "/endpoint" {
 		http.NotFound(w, r)
 		return
 	}
 	s.mu.RLock()
 	a, ts := s.addr, s.refreshed
 	s.mu.RUnlock()
-	w.Header().Set("Cache-Control", "no-store")
 	if !a.IsValid() || time.Since(ts) > 45*time.Second {
 		http.Error(w, "mapping unavailable", http.StatusServiceUnavailable)
 		return
@@ -137,14 +150,18 @@ func signalTLS(tc *tls.Config) *tls.Config {
 	return cfg
 }
 
-func lookupEndpoint(ctx context.Context, addr string, tc *tls.Config) (netip.AddrPort, error) {
+func signalRequest(ctx context.Context, addr string, tc *tls.Config, path string) (*http.Response, error) {
 	cl := &http.Client{Transport: &http.Transport{TLSClientConfig: signalTLS(tc), DisableKeepAlives: true},
 		Timeout: 4 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	req, err := http.NewRequestWithContext(ctx, "GET", "https://"+addr+"/endpoint", nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", "https://"+addr+path, nil)
 	if err != nil {
-		return netip.AddrPort{}, err
+		return nil, err
 	}
-	res, err := cl.Do(req)
+	return cl.Do(req)
+}
+
+func lookupEndpoint(ctx context.Context, addr string, tc *tls.Config) (netip.AddrPort, error) {
+	res, err := signalRequest(ctx, addr, tc, "/endpoint")
 	if err != nil {
 		return netip.AddrPort{}, err
 	}
@@ -231,7 +248,7 @@ func (p frpcProcess) run(parent context.Context, tc *tls.Config, server bool, fi
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	defer cancel()
-	store := &endpointStore{session: p.session}
+	store := &endpointStore{session: p.session, services: p.services}
 	if server {
 		l, err := net.Listen("tcp4", addr)
 		if err != nil {
@@ -251,7 +268,7 @@ func (p frpcProcess) run(parent context.Context, tc *tls.Config, server bool, fi
 		return fmt.Errorf("start sibling frpc.exe: %w", err)
 	}
 	wg.Go(func() { p.supervise(ctx, bin, cfg, cmd, job) })
-	if !server {
+	if !server && !p.lookupOnly {
 		wg.Go(func() { refreshEndpoint(ctx, addr, tc, p.session) })
 	}
 	return run(ctx, store)

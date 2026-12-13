@@ -167,7 +167,7 @@ func (c *settings) check(start bool) error {
 	if err := checkRules(c.Services, true); err != nil {
 		return err
 	}
-	if start && len(c.active()) == 0 {
+	if start && c.Role == "B" && len(c.active()) == 0 {
 		return errors.New("请至少启用一个端口")
 	}
 	if len(c.Token) > 4096 || strings.ContainsAny(c.Token, "\x00\r\n") {

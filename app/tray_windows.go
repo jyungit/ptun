@@ -154,7 +154,7 @@ func installTray(hwnd uintptr) *tray {
 		return nil
 	}
 	t.data = notifyData{size: uint32(unsafe.Sizeof(t.data)), window: hwnd, id: 1, flags: 7, message: wmTray, icon: icon}
-	label, _ := windows.UTF16FromString("ptun · 点对点隧道")
+	label, _ := windows.UTF16FromString("ptun v" + version + " · 点对点隧道")
 	copy(t.data.tip[:], label)
 	ok, _, _ := subclass.Call(hwnd, windows.NewCallback(t.proc), 1, 0)
 	if ok == 0 {
