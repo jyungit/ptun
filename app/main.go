@@ -1,0 +1,315 @@
+package main
+
+import (
+	"context"
+	"crypto/tls"
+	"encoding/base64"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"net/netip"
+	"os"
+	"os/signal"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/quic-go/quic-go"
+)
+
+func main() {
+	if len(os.Args) == 1 {
+		desktop()
+		return
+	}
+	server := flag.Bool("server", false, "run on B")
+	initKey := flag.Bool("init", false, "create identity if missing and export public certificate")
+	router := flag.String("router", "192.168.101.1", "B NAT-PMP gateway")
+	port := flag.Int("port", 15173, "local TCP port")
+	parallel := flag.Int("lanes", 4, "QUIC connections (1-8)")
+	target := flag.Int("target", 5173, "B service port")
+	frpcConfig := flag.String("frpc-config", "", "manage sibling frpc.exe with a dedicated STCP config")
+	signalPort := flag.Int("signal-port", 45174, "loopback TCP port for address exchange via STCP")
+	flag.Parse()
+	if *port < 1 || *port > 65535 {
+		log.Fatal("invalid port")
+	}
+	opts := defaults()
+	opts.Lanes, opts.Router = *parallel, *router
+	if *target < 1 || *target > 65535 || opts.Lanes < 1 || opts.Lanes > maxLanes {
+		log.Fatal("invalid target or lanes")
+	}
+	opts.Mappings = []mapping{{Local: *port, Target: *target, Enabled: true}}
+	if *server {
+		opts.Role = "B"
+		opts.Services = opts.Mappings
+	}
+	if *initKey {
+		id, err := readIdentity(true)
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(base64.StdEncoding.EncodeToString(id.Public))
+		return
+	}
+	tc, err := tlsSettings(*server)
+	if err != nil {
+		log.Fatal(err)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	err = withFRPC(ctx, tc, *server, *frpcConfig, *signalPort, func(ctx context.Context, store *endpointStore) error {
+		if *server {
+			return serve(ctx, tc, opts, store, nil)
+		}
+		return client(ctx, tc, opts, nil)
+	})
+	if err != nil && ctx.Err() == nil {
+		log.Fatal(err)
+	}
+}
+
+func transport(port int) (*quic.Transport, error) {
+	u, err := net.ListenUDP("udp4", &net.UDPAddr{Port: port})
+	if err != nil {
+		return nil, err
+	}
+	_ = u.SetReadBuffer(8 << 20)
+	_ = u.SetWriteBuffer(8 << 20)
+	return &quic.Transport{Conn: u}, nil
+}
+
+func config() *quic.Config {
+	return &quic.Config{
+		HandshakeIdleTimeout: 5 * time.Second, MaxIdleTimeout: 25 * time.Second, KeepAlivePeriod: 6 * time.Second,
+		InitialStreamReceiveWindow: 2 << 20, MaxStreamReceiveWindow: 16 << 20,
+		InitialConnectionReceiveWindow: 8 << 20, MaxConnectionReceiveWindow: 64 << 20,
+		MaxIncomingStreams: 512, MaxIncomingUniStreams: -1,
+	}
+}
+
+func serve(ctx context.Context, tc *tls.Config, opts settings, store *endpointStore, sess *session) error {
+	g := groups{pending: make(map[[16]byte]*group)}
+	allowed := make(map[int]bool)
+	for _, m := range opts.active() {
+		allowed[m.Target] = true
+	}
+	t, err := transport(opts.UDP)
+	if err != nil {
+		return fmt.Errorf("无法监听 UDP %d，请检查端口占用或在高级设置中更换端口。%w", opts.UDP, err)
+	}
+	defer t.Conn.Close()
+	defer t.Close()
+	l, err := t.Listen(tc, config())
+	if err != nil {
+		return err
+	}
+	defer l.Close()
+	lifetime, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer cancel()
+	if opts.Router != "" {
+		ready := make(chan struct{})
+		wg.Go(func() { maintainLease(lifetime, opts.Router, uint16(opts.UDP), ready, sess) })
+		<-ready
+	}
+	var prev netip.AddrPort
+	find := discover
+	if sess != nil && sess.discover != nil {
+		find = sess.discover
+	}
+	wg.Go(func() {
+		find(lifetime, t, func(addr netip.AddrPort) {
+			if addr != prev {
+				log.Printf("B endpoint %s", addr)
+				prev = addr
+			}
+			if store != nil {
+				store.publish(addr)
+			}
+			if sess != nil {
+				sess.mapped()
+				return
+			}
+			if err := cacheEndpoint(addr); err != nil {
+				log.Print(err)
+			}
+		})
+	})
+	for {
+		c, err := l.Accept(ctx)
+		if err != nil {
+			return err
+		}
+		log.Printf("authenticated A %s", c.RemoteAddr())
+		sess.track(c)
+		wg.Go(func() {
+			defer c.CloseWithError(0, "shutdown")
+			defer sess.untrack(c)
+			for {
+				s, err := c.AcceptStream(lifetime)
+				if err != nil {
+					return
+				}
+				wg.Go(func() {
+					b, port := g.join(s)
+					if b == nil {
+						return
+					}
+					if !allowed[port] {
+						_ = b.reply(serviceDenied)
+						return
+					}
+					target := loopback(port)
+					d := net.Dialer{Timeout: 5 * time.Second}
+					tcp, err := d.DialContext(lifetime, "tcp4", target)
+					if err != nil {
+						_ = b.reply(serviceUnavailable)
+						sess.serviceResult(port, serviceUnavailable)
+						log.Print(err)
+						return
+					}
+					sess.serviceResult(port, serviceOK)
+					if err := b.reply(serviceOK); err != nil {
+						tcp.Close()
+						b.abort()
+						return
+					}
+					defer sess.traffic(port)()
+					defer context.AfterFunc(lifetime, func() { tcp.Close() })()
+					b.forward(tcp.(*net.TCPConn), true)
+				})
+			}
+		})
+	}
+}
+
+func client(ctx context.Context, tc *tls.Config, opts settings, sess *session) error {
+	// Bind the full set before starting workers. A conflict rolls back every
+	// earlier bind and never leaves a partially running configuration.
+	rules := opts.active()
+	if len(rules) == 0 || opts.Lanes < 1 || opts.Lanes > maxLanes {
+		return errors.New("无有效映射或 QUIC 路数超出范围")
+	}
+	var listeners []*net.TCPListener
+	closeAll := func() {
+		for _, l := range listeners {
+			l.Close()
+		}
+	}
+	defer closeAll()
+	for _, m := range rules {
+		local := loopback(m.Local)
+		l, err := net.ListenTCP("tcp4", net.TCPAddrFromAddrPort(netip.MustParseAddrPort(local)))
+		if err != nil {
+			return fmt.Errorf("无法监听 %s，请检查端口占用或更换本地端口。%w", local, err)
+		}
+		listeners = append(listeners, l)
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer cancel(nil)
+	context.AfterFunc(ctx, closeAll)
+	slots := make([]atomic.Pointer[quic.Conn], opts.Lanes)
+	var next atomic.Uint32
+	for i := range slots {
+		wg.Go(func() {
+			current := &slots[i]
+			for ctx.Err() == nil {
+				var conn *quic.Conn
+				var err error
+				if sess != nil {
+					conn, err = sess.dial(ctx, tc)
+				} else {
+					conn, err = connect(ctx, tc)
+				}
+				if err != nil {
+					if i == 0 {
+						log.Printf("offline: %v", err)
+					}
+					select {
+					case <-time.After(3 * time.Second):
+					case <-ctx.Done():
+						return
+					}
+					continue
+				}
+				current.Store(conn)
+				sess.track(conn)
+				log.Printf("DIRECT %s -> %s (QUIC, TLS 1.3)", conn.LocalAddr(), conn.RemoteAddr())
+				select {
+				case <-ctx.Done():
+					conn.CloseWithError(0, "shutdown")
+					sess.untrack(conn)
+					return
+				case <-conn.Context().Done():
+					current.Store(nil)
+					sess.untrack(conn)
+					log.Printf("connection lost: %v", context.Cause(conn.Context()))
+				}
+			}
+		})
+	}
+	for i, l := range listeners {
+		m := rules[i]
+		wg.Go(func() {
+			for {
+				tcp, err := l.AcceptTCP()
+				if err != nil {
+					cancel(err)
+					return
+				}
+				wg.Go(func() {
+					defer tcp.Close()
+					defer context.AfterFunc(ctx, func() { tcp.Close() })()
+					var b bundle
+					start := int(next.Add(1) % uint32(len(slots)))
+					deadline, stop := context.WithTimeout(ctx, 5*time.Second)
+					for j := range slots {
+						c := slots[(start+j)%len(slots)].Load()
+						if c == nil {
+							continue
+						}
+						if stream, err := c.OpenStreamSync(deadline); err == nil {
+							b = append(b, stream)
+						}
+					}
+					stop()
+					if len(b) == 0 || b.announce(m.Target) != nil {
+						b.abort()
+						return
+					}
+					code, err := b.result()
+					if err == nil {
+						sess.serviceResult(m.Local, code)
+					}
+					if err != nil || code != serviceOK {
+						b.abort()
+						return
+					}
+					defer sess.traffic(m.Local)()
+					b.forward(tcp, false)
+				})
+			}
+		})
+	}
+	<-ctx.Done()
+	return context.Cause(ctx)
+}
+
+func connect(ctx context.Context, tc *tls.Config) (*quic.Conn, error) {
+	raw, err := os.ReadFile("endpoint.txt")
+	if err != nil {
+		return nil, err
+	}
+	ep, err := netip.ParseAddrPort(strings.TrimSpace(string(raw)))
+	if err != nil || !ep.Addr().Is4() || ep.Port() == 0 {
+		return nil, errors.New("invalid endpoint.txt")
+	}
+	return quic.DialAddr(ctx, ep.String(), tc, config())
+}

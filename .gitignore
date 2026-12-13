@@ -1,0 +1,13 @@
+/.tools/
+/dist/
+/app/rsrc_windows_amd64.syso
+node_modules/
+*.log
+*.test.exe
+profile.dat
+settings.dat
+identity.json
+peer.cert
+endpoint.txt
+endpoint.tmp
+signal-*.toml

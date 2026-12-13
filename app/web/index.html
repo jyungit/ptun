@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ptun</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+ <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4.6 2.6Q12 12.5 12 14m0 2.5v.1"/></symbol>
+ <symbol id="i-log" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8m-8 4h8m-8 4h5"/></symbol>
+ <symbol id="i-play" viewBox="0 0 24 24"><path d="M6.5 5q0-2 2-1l11 7q1.5 1 0 2l-11 7q-2 1-2-1Z" fill="currentColor" stroke-width="1"/></symbol>
+ <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></symbol>
+ <symbol id="i-device" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2.5"/><path d="M12 17v4m-5 0h10"/></symbol>
+ <symbol id="i-server" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6 6.5h.1M6 17.5h.1M16 6.5h2m-2 11h2"/></symbol>
+ <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12Q6 5 12 5T22 12Q18 19 12 19T2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+ <symbol id="i-hide" viewBox="0 0 24 24"><path d="M2 3l20 18M9 5.6Q17 3 22 12l-3 4M5 8l-3 4q5 9 14 6m-7-7a3 3 0 0 0 4 4"/></symbol>
+ <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M15 6V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8q0 2 2 2h1"/></symbol>
+ <symbol id="i-clipboard" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="5" rx="2"/><path d="M8 4H6q-2 0-2 2v14q0 2 2 2h12q2 0 2-2V6q0-2-2-2h-2M8 12h8m-8 4h6"/></symbol>
+ <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 3h11l5 5v11q0 2-2 2H5q-2 0-2-2V5q0-2 2-2ZM8 3v6h7V3M7 21v-7h10v7"/></symbol>
+ <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 4v3"/></symbol>
+ <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v5m0-9v.5"/></symbol>
+ <symbol id="i-tune" viewBox="0 0 24 24"><path d="M2 7h6m5 0h9M2 17h10m5 0h5"/><circle cx="10" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></symbol>
+ <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12m0-12L6 18"/></symbol>
+ <symbol id="i-key" viewBox="0 0 24 24"><path d="M14 13.5a5.8 5.8 0 1 0-4-4l-7 7V21h4v-3h3v-1.5Z"/><path d="M16.6 7.5h.2"/></symbol>
+ <symbol id="i-add" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+ <symbol id="i-map" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/><path d="M14 6h2q2 0 2 2v2M10 18H8q-2 0-2-2v-2"/></symbol>
+ <symbol id="i-arr" viewBox="0 0 24 24"><path d="M3 12h18m-6-6 6 6-6 6"/></symbol>
+ <symbol id="i-edit" viewBox="0 0 24 24"><path d="m4 16-1 5 5-1L21 7l-4-4Zm10-10 4 4M13 21h8"/></symbol>
+ <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4 0v-7"/></symbol>
+ <symbol id="i-tray" viewBox="0 0 24 24"><path d="M3 14v4q0 2 2 2h14q2 0 2-2v-4M12 3v12M7 10l5 5 5-5"/></symbol>
+ <symbol id="i-lanes" viewBox="0 0 24 24"><path d="M4 19v-3m5 3v-7m5 7V8m5 11V4" stroke-width="2.5"/></symbol>
+</svg>
+<header><nav>
+ <div class="brand"><!--LOGO-->ptun</div>
+ <span class="tag">点对点隧道</span>
+ <div class="spacer"></div>
+ <button data-open="logs"><i data-icon="log"></i>运行日志</button>
+ <button data-open="help"><i data-icon="help"></i>帮助</button>
+ <button data-open="settings" id="openSettings"><i data-icon="tune"></i>设置</button>
+</nav></header>
+<main>
+ <section class="hero" id="hero">
+  <div class="heroText">
+   <h1><span id="dot"></span><span id="title">未连接</span></h1>
+   <p id="desc" role="status">正在读取本机配置…</p>
+   <button class="primary" id="toggle" disabled><i data-icon="play"></i><span>开始连接</span></button>
+  </div>
+  <!--NETWORK-->
+ </section>
+ <div class="stats" id="stats" hidden>
+  <span>直连时长 <b id="duration"></b></span><span>延迟 <b id="rtt"></b></span><span>已接收 <b id="rx"></b></span><span>已发送 <b id="tx"></b></span><span>QUIC 连接 <b id="paths"></b></span>
+ </div>
+ <div class="notice" id="issue" role="alert" hidden></div>
+ <section class="card connection">
+  <div>
+   <div class="smallTitle">本机角色</div>
+   <div class="roles" role="group" aria-label="本机角色">
+    <button id="roleA" aria-pressed="true"><b>A</b>访问端</button>
+    <button id="roleB" aria-pressed="false"><b>B</b>共享端</button>
+   </div>
+  </div>
+  <div class="field">
+   <label for="Pair">配对码<button id="generate" class="text" hidden>重新生成</button></label>
+   <div class="input"><i data-icon="key"></i><input id="Pair" type="password" autocomplete="off" maxlength="80" spellcheck="false" placeholder="粘贴 B 端生成的配对码"><button class="bare" data-eye="Pair" title="显示配对码"><i data-icon="eye"></i></button><button class="bare" id="copyPair" title="复制配对码" hidden><i data-icon="copy"></i></button></div>
+  </div>
+  <div class="transport">
+   <span class="smallTitle" id="transportTitle">并行连接</span>
+   <button id="configureTransport" data-open="settings"><i data-icon="lanes"></i><span id="transportText"></span><i data-icon="tune"></i></button>
+  </div>
+ </section>
+ <section class="card mappings">
+  <div class="cardHead">
+   <h2><i data-icon="map"></i><span id="mapTitle">端口映射</span><span class="count" id="count"></span></h2>
+   <button class="small primary" id="add"><i data-icon="add"></i><span>添加映射</span></button>
+  </div>
+  <div class="scrollTable">
+   <table><thead><tr><th>名称</th><th class="aOnly">本地端口 · A</th><th class="aOnly"></th><th id="targetHead">服务端口 · B</th><th>状态</th><th>启用</th><th>操作</th></tr></thead><tbody id="rows"></tbody></table>
+  </div>
+  <div id="empty" hidden><div class="emptyGraphic"><i data-icon="device"></i><span></span><i data-icon="arr"></i><span></span><i data-icon="server"></i></div>
+   <strong id="emptyTitle"></strong><p id="emptyHint"></p></div>
+  <div class="listHint"><i data-icon="info"></i><span id="listHint"></span></div>
+ </section>
+ <footer><button class="text" id="hide"><i data-icon="tray"></i>收起到托盘</button><span id="trayNote">关闭窗口后继续运行</span><div class="spacer"></div><span id="saved"></span><button class="secondary" id="save"><i data-icon="save"></i>保存配置</button></footer>
+</main>
+<dialog id="logs"><h2><i data-icon="log"></i>运行日志</h2><pre id="logText"></pre><p class="hint">仅显示本次运行的最近 80 条记录。</p></dialog>
+<dialog id="help"><h2><i data-icon="help"></i>使用帮助</h2>
+ <h3>1　设置服务器</h3><p>在两台电脑的「设置」中输入相同的 FRP 服务器、端口和 Token。ptun 会自动启动同目录的 frpc.exe。</p>
+ <h3>2　在 B 端共享服务</h3><p>选择「B 共享端」，添加本机已有服务的 TCP 端口，例如 5173。将配对码私下交给 A，放行 B 端的 UDP 直连端口，点「开始共享」。</p>
+ <h3>3　在 A 端添加映射</h3><p>粘贴配对码并添加映射。例如将 A 的 15173 映射到 B 的 5173。直连后，在 A 访问 127.0.0.1:15173 就能使用这项服务。B 只允许访问已启用的端口。</p>
+ <h3>4　后台运行</h3><p>系统托盘可用时，关闭窗口后隧道继续运行。单击托盘图标恢复窗口，右键可完全退出。修改配置前请先停止隧道。</p>
+ <p class="info">业务数据通过 QUIC 直连传输。仅转发 TCP，入口和目标地址均为本机 127.0.0.1。</p>
+</dialog>
+<dialog id="settings">
+ <h2><i data-icon="tune"></i>设置</h2>
+ <div class="cardHead"><h3>FRP 服务器</h3><button class="text" data-open="importer" id="importBtn"><i data-icon="clipboard"></i>粘贴导入</button></div>
+ <div class="host">
+  <div class="field"><label for="Host">服务器地址</label><div class="input"><input id="Host" placeholder="IP 地址或域名" autocomplete="off" spellcheck="false" maxlength="253"></div></div>
+  <div class="field"><label for="Port">端口</label><div class="input"><input id="Port" inputmode="numeric" maxlength="5" autocomplete="off"></div></div>
+ </div>
+ <div class="field">
+  <label for="Token">FRP Token</label>
+  <div class="input"><i data-icon="lock"></i><input id="Token" type="password" autocomplete="off" spellcheck="false" placeholder="输入服务器的 Token" maxlength="4096"><button class="bare" data-eye="Token" title="显示 Token"><i data-icon="eye"></i></button></div>
+ </div>
+ <p class="hint">两端填写相同的配置。FRP 只用于交换直连地址。</p>
+ <div class="divider"></div>
+ <div id="laneSettings">
+  <div class="cardHead"><h3>QUIC 并行连接数</h3><span class="hint">默认 4 路</span></div>
+  <div class="choices" id="laneChoices" role="group" aria-label="QUIC 并行连接数"></div>
+  <p class="hint">所有映射共用这组连接，B 端自动适配。增加路数会占用更多资源，实际速度取决于网络状况。</p>
+ </div>
+ <div id="serviceSettings">
+  <h3>共享端网络</h3>
+  <div class="pairFields">
+   <div class="field"><label for="UDP">UDP 直连端口</label><div class="input"><input id="UDP" inputmode="numeric" maxlength="5"></div></div>
+   <div class="field"><label for="Router">路由器网关</label><div class="input"><input id="Router" placeholder="留空自动识别" maxlength="15"></div></div>
+  </div>
+  <p class="hint">请在 Windows 防火墙中允许 ptun 使用此 UDP 端口。</p>
+ </div>
+ <p class="validation" id="settingsError" role="alert"></p>
+ <div class="actions"><button class="secondary" data-dismiss id="settingsCancel">取消</button><button id="apply" class="primary">保存设置</button></div>
+</dialog>
+<dialog id="rule">
+ <h2><i data-icon="map"></i><span id="ruleTitle"></span></h2>
+ <form id="ruleForm">
+  <div class="field"><label for="ruleName">名称（可选）</label><div class="input"><input id="ruleName" maxlength="40" autocomplete="off" placeholder="例如 开发环境"></div></div>
+  <div class="pairFields">
+   <div class="field aOnly"><label for="localPort">A 端本地端口</label><div class="input"><input id="localPort" inputmode="numeric" maxlength="5" placeholder="15173" autocomplete="off"></div></div>
+   <div class="field"><label id="targetLabel" for="targetPort">B 端服务端口</label><div class="input"><input id="targetPort" inputmode="numeric" maxlength="5" placeholder="5173" autocomplete="off"></div></div>
+  </div>
+  <p class="info" id="example"></p>
+  <p class="validation" id="ruleError" role="alert"></p>
+  <div class="actions"><button type="button" class="secondary" data-dismiss>取消</button><button type="submit" id="commit" class="primary">添加</button></div>
+ </form>
+</dialog>
+<dialog id="remove"><h2>删除这条配置？</h2><p id="removeName"></p><div class="actions"><button class="secondary" data-dismiss>取消</button><button id="removeOk" class="primary danger">删除</button></div></dialog>
+<dialog id="importer"><h2><i data-icon="clipboard"></i>粘贴 FRP 配置</h2>
+ <p>复制下面三项配置，在输入框内按 Ctrl + V。Token 仅支持字符串。</p>
+ <pre>serverAddr = "frp.example.com"
+serverPort = 7001
+auth.token = "…"</pre>
+ <div class="input"><input id="paste" type="password" placeholder="在此粘贴三行配置" autocomplete="off"></div>
+ <p class="hint" role="alert" id="pasteError"></p>
+</dialog>
+<dialog id="confirm"><h2>重新生成配对码？</h2><p>保存新码后，A 端必须更新配对码才能再次连接。FRP Token 保持不变。</p><div class="actions"><button class="secondary" data-dismiss>取消</button><button id="replace" class="primary">生成新码</button></div></dialog>
+<div id="toast" role="status" hidden></div>
+<script>/*APP*/</script>
+</body></html>
