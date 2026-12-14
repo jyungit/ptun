@@ -1,17 +1,22 @@
-'use strict';
-(() => {
+import { request } from './api.js';
+import { servicePicker } from './service-picker.js';
 const $=id=>document.getElementById(id);
 const all=s=>Array.from(document.querySelectorAll(s));
-const rpc=(method,settings={})=>window.ptunCall('__PTUN_DOCUMENT__',method,settings);
+let revision=0, syncError='';
+async function rpc(action, settings, signal){
+ const result=await request(action,settings,revision,signal);
+ if(['load','save','start','stop','map'].includes(action)) revision=result.Revision;
+ return result.Data;
+}
 const text=(id,value)=>{if($(id).textContent!==value) $(id).textContent=value};
 const icon=(node,name)=>{
  if(node.getAttribute('data-active')===name) return;
  node.setAttribute('data-active',name);
  node.innerHTML='<svg aria-hidden="true"><use href="#i-'+name+'"></use></svg>';
 };
-let config, state={}, busy=false, dirty=false, toastTimer, formError='', revision=0;
+let config, state={}, busy=false, dirty=false, toastTimer, formError='';
 const server=()=>config.Role==='B';
-let lanes=4,tray=false,editing=-1,removing=-1,tableKey='',lookupId=0;
+let lanes=4,editing=-1,removing=-1,tableKey='',lookup;
 const rules=()=>server()?config.Services:config.Mappings;
 const local=m=>server()?m.Target:m.Local;
 const enabled=()=>rules().filter(m=>m.Enabled);
@@ -20,14 +25,10 @@ function toast(msg){
  clearTimeout(toastTimer); text('toast',msg); $('toast').hidden=false;
  toastTimer=setTimeout(()=>$('toast').hidden=true,2600);
 }
-function copy(value,msg){
- if(!value) return;
- const el=document.createElement('textarea');
- el.value=value; el.style.cssText='position:fixed;top:0;left:-9999px';
- document.body.append(el); el.select();
- let copied=false;
- try { copied=document.execCommand('copy') } finally { el.remove() }
- toast(copied?msg:'复制失败，请显示内容后手动复制');
+async function copy(value,msg){
+ if(!value)return;
+ try{await navigator.clipboard.writeText(value);toast(msg)}
+ catch{toast('复制失败，请显示内容后手动复制')}
 }
 function conceal(id,visible=false){
  $(id).type=visible?'text':'password';
@@ -139,8 +140,6 @@ function render(){
  $('add').querySelector('span').textContent=b?'添加服务':'添加映射端口';
  text('saved',dirty?'有未保存的更改':running?'配置已保存':'');
  $('save').hidden=running;
- $('hide').hidden=!tray;
- text('trayNote',tray?'关闭窗口后继续运行':'托盘不可用，关闭窗口将退出');
  renderRows(locked);
  let title='未连接',phase='idle';
  let desc=!config.Host||!config.Token?'首次使用，请先在设置中配置 FRP 服务器。':
@@ -171,6 +170,7 @@ function render(){
  }
  $('hero').dataset.state=phase;
  text('title',title);text('desc',desc);
+ issue=syncError||issue;
  text('issue',issue);$('issue').hidden=!issue;
  $('toggle').disabled=busy||!!state.Stopping;
  $('toggle').classList.toggle('stop',running);
@@ -191,7 +191,7 @@ async function changeRole(role){
  config=read();config.Role=role;formError='';
  if(server()&&!config.Pair){
   busy=true;render();
-  try{config.Pair=await rpc('newPair')}catch(e){formError=String(e)}finally{busy=false}
+  try{config.Pair=await rpc('newPair')}catch(e){formError=e.message}finally{busy=false}
  }
  dirty=true;populate();
 }
@@ -199,7 +199,7 @@ async function generate(){
  try{
   $('Pair').value=await rpc('newPair');
   conceal('Pair');edit();toast('新配对码已生成，请复制给 A 端');
- }catch(e){toast(String(e))}
+ }catch(e){toast(e.message)}
 }
 async function perform(action){
  if(!config||busy)return;
@@ -207,7 +207,7 @@ async function perform(action){
   if(!config.Host||!config.Token){openSettings();return}
   if(server()&&!enabled().length){if(!rules().length)openRule();else toast('请先启用一个端口');return}
  }
- busy=true;revision++;formError='';render();
+ busy=true;formError='';render();
  try{
   if(action==='stop') state=await rpc('stop');
   else{
@@ -218,19 +218,31 @@ async function perform(action){
    if(action==='save')toast('配置已加密保存');
   }
  }catch(e){
-  formError=String(e);
+  formError=e.message;
  }finally{
   busy=false;render();
   if(formError||action==='start')window.scrollTo(0,0);
  }
 }
 async function refresh(){
- if(!config||busy||!state.Running)return;
- const n=revision;
+ const previous=revision;
  try{
-  const v=await rpc('status');
-  if(n===revision&&!busy){state=v;render()}
- }catch(e){toast('暂时无法更新状态')}
+  if(busy)return;
+  const result=await request('status');
+  if(previous!==revision||busy)return;
+  if(result.Revision!==revision){
+   if(dirty||document.querySelector('dialog[open]')){
+    syncError='其他页面已更新配置，请刷新页面以载入最新配置。';
+    render();return;
+   }
+   const saved=await request('load');
+   if(previous!==revision||busy||dirty||document.querySelector('dialog[open]'))return;
+   config=saved.Data;revision=saved.Revision;
+   populate();
+  }
+  state=result.Data;syncError='';render();
+ }catch(e){syncError=e.message;render()}
+ finally{setTimeout(refresh,state.Running?800:2000)}
 }
 function importConfig(event){
  const raw=event.clipboardData.getData('text/plain');
@@ -292,80 +304,57 @@ function updateExample(){
  const t=port($('targetPort').value)||5173,l=port($('localPort').value)||15173;
  text('example',server()?'允许 A 端访问本机的 127.0.0.1:'+t+'，请确保服务已启动。':'访问本机 127.0.0.1:'+l+' 时，连接将转发到 B 端的 127.0.0.1:'+t+'。');
 }
+const picker=servicePicker($('sharedService'),$('service-options'),service=>{
+ const target=$('targetPort'),local=$('localPort');
+ $('ruleName').value=service.Name||'';
+ target.value=service.Target;
+ if(!local.value||local.value===local.dataset.suggested){
+  local.value=target.value;
+  local.dataset.suggested=target.value;
+ }
+ text('ruleError','');
+ updateExample();
+});
 function showManual(message=''){
+ lookup?.abort();
+ picker.close();
  $('targetField').hidden=$('aliasField').hidden=false;
- $('targetPort').readOnly=false;
- $('manual').hidden=true;
- $('picker').hidden=!message;
+ $('picker').hidden=true;
  text('pickerHint',message);
  text('ruleError','');
  updateExample();
 }
-$('manual').onclick=()=>{
- lookupId++;
- rpc('cancelServices').catch(()=>{});
- showManual();
- $('targetPort').focus();
-};
+$('manual').onclick=()=>{showManual();$('targetPort').focus()};
 async function loadServices(){
- const id=++lookupId, select=$('sharedService');
- select.replaceChildren(new Option('正在获取 B 端服务…',''));
- select.disabled=true;
+ lookup?.abort();
+ lookup=new AbortController();
+ const {signal}=lookup;
+ picker.setServices([]);
  text('serviceCount','');
- text('pickerHint','');
  try{
   const c=read();
   if(!c.Host||!c.Token)throw Error('先在设置中填写 FRP 配置');
   if(!c.Pair.trim())throw Error('请先填写 B 端配对码');
-  await rpc('services',c);
-  // Poll only the local result of this one request, never the remote list.
-  while(id===lookupId&&$('rule').open){
-   const list=await rpc('servicesResult');
-   if(id!==lookupId||!$('rule').open)return;
-   if(list===null){await new Promise(resolve=>setTimeout(resolve,120));continue}
-   select.replaceChildren(new Option(list.length?'请选择 B 端服务':'暂无可选服务',''));
-   for(const service of list){
-    const option=new Option((service.Name||'未命名服务')+'  ·  TCP '+service.Target,String(service.Target));
-    option.dataset.name=service.Name;
-    select.add(option);
-   }
-   text('serviceCount',list.length+' 项可选');
-   select.disabled=!list.length;
-   if(!list.length)showManual('B 端暂无已启用的服务，可以手动填写。');
-   if(list.length===1){select.selectedIndex=1;select.onchange()}
-   return;
-  }
+  const list=await rpc('services',c,signal);
+  if(signal.aborted||!$('rule').open)return;
+  if(!list.length){showManual('B 端暂无已启用的服务，可以手动填写。');return}
+  text('serviceCount',list.length+' 项可选');
+  picker.setServices(list);
  }catch(e){
-  if(id!==lookupId||!$('rule').open)return;
-  select.replaceChildren(new Option('手动输入',''));
-  showManual(String(e)+'。仍可手动填写端口。');
+  if(!signal.aborted&&$('rule').open)showManual(e.message+'。仍可手动填写端口。');
  }
 }
-$('sharedService').onchange=()=>{
- const option=$('sharedService').selectedOptions[0];
- const name=$('ruleName'),target=$('targetPort'),local=$('localPort');
- name.value=option.dataset.name||'';
- target.value=option.value;
- target.readOnly=!!option.value;
- if(!local.value||local.value===local.dataset.suggested){
-  local.value=option.value;
-  local.dataset.suggested=option.value;
- }
- text('ruleError','');
- updateExample();
- if(option.value){local.focus();local.select()}
-};
 $('rule').addEventListener('close',()=>{
- if($('rule').open||$('picker').hidden)return;
- lookupId++;
- $('sharedService').replaceChildren();
- rpc('cancelServices').catch(()=>{});
+ if($('rule').open)return;
+ lookup?.abort();
+ picker.setServices([]);
 });
 function openRule(i=-1){
  editing=i;
  const m=rules()[i];
  const adding=!server()&&!m;
- $('picker').hidden=$('manual').hidden=!adding;
+ $('picker').hidden=!adding;
+ text('pickerHint','');
  $('targetField').hidden=$('aliasField').hidden=adding;
  text('ruleError','');
  text('ruleTitle',adding?'添加映射端口':(m?'编辑':'添加')+(server()?'服务':'映射'));
@@ -390,7 +379,7 @@ $('ruleForm').onsubmit=async e=>{
  if(!local(m)||!m.Target||local(m)>65535||m.Target>65535){text('ruleError','端口须为 1 到 65535 之间的整数');return}
  if(m.Enabled&&duplicate(local(m),editing)){text('ruleError','本机端口 '+local(m)+' 已被其他映射或服务使用');return}
  if(state.Running){
-  busy=true;revision++;$('commit').disabled=true;
+  busy=true;$('commit').disabled=true;
   try{
    config=await rpc('map',{Mappings:[m]});
    $('rule').close();dirty=false;toast('已保存并启用 127.0.0.1:'+m.Local);
@@ -437,28 +426,23 @@ $('apply').onclick=async()=>{
  try{
   config=await rpc('save',c);
   state={};dirty=false;formError='';$('settings').close();populate();toast('设置已加密保存');
- }catch(e){text('settingsError',String(e))}
+ }catch(e){text('settingsError',e.message)}
  finally{busy=false;$('apply').disabled=false;render()}
-};
-$('hide').onclick=async()=>{
- try{await rpc('hide')}catch(e){toast(String(e))}
 };
 $('paste').onpaste=$('Host').onpaste=importConfig;
 $('paste').oninput=()=>$('paste').value='';
 $('save').onclick=()=>perform('save');
 $('toggle').onclick=()=>perform(state.Running?'stop':'start');
-for(const ev of ['dragover','drop'])document.addEventListener(ev,e=>e.preventDefault());
-document.addEventListener('keydown',e=>{
- if(e.key==='F5'||(e.ctrlKey&&['r','o','p','s','u'].includes(e.key.toLowerCase())))e.preventDefault();
+window.addEventListener('beforeunload',e=>{
+ if(dirty){e.preventDefault();e.returnValue=true}
 });
 window.addEventListener('blur',()=>{conceal('Token');conceal('Pair')});
 async function init(){
  try{
-  config=await rpc('load');state=await rpc('status');tray=await rpc('tray');populate();setInterval(refresh,800);
+  config=await rpc('load');state=await rpc('status');populate();setTimeout(refresh,800);
  }catch(e){
-  text('desc','读取本机配置失败');text('issue',String(e));$('issue').hidden=false;
+  text('desc','读取本机配置失败');text('issue',e.message);$('issue').hidden=false;
   for(const el of all('main button,main input'))el.disabled=true;
  }
 }
 init();
-})();

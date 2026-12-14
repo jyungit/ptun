@@ -1,114 +1,127 @@
 package main
 
 import (
-	"fmt"
-	"net"
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
 
-// Opt in on an interactive Windows desktop. Exercise the actual WebView2 RPC
-// bridge and Windows profile storage, without the user's clipboard or settings.
-func TestNativeWindow(t *testing.T) {
-	if os.Getenv("PTUN_WEBVIEW_TEST") != "1" {
-		t.Skip("needs WebView2 desktop")
+func TestBrowserManagement(t *testing.T) {
+	app := &application{dir: t.TempDir()}
+	defer app.close()
+	ui, err := startUI(app)
+	requireOK(t, err)
+	defer ui.close()
+	origin, token, _ := strings.Cut(ui.url, "/#")
+	if !strings.HasPrefix(origin, "http://127.0.0.1:") || token == "" {
+		t.Fatal("expected a local launch URL")
+	}
+	res, err := http.Get(origin)
+	requireOK(t, err)
+	page, err := io.ReadAll(res.Body)
+	res.Body.Close()
+	requireOK(t, err)
+	if res.StatusCode != 200 || !bytes.Contains(page, []byte("/app.js")) || !bytes.Contains(page, []byte("v"+version)) || bytes.Contains(page, []byte(token)) {
+		t.Fatal("incorrect management page")
+	}
+	post := func(req uiRequest, source, proof string, code int) uiResponse {
+		t.Helper()
+		raw, err := json.Marshal(req)
+		requireOK(t, err)
+		r, err := http.NewRequest("POST", origin+"/api", bytes.NewReader(raw))
+		requireOK(t, err)
+		r.Header.Set("Origin", source)
+		r.Header.Set("Authorization", "Bearer "+proof)
+		resp, err := http.DefaultClient.Do(r)
+		requireOK(t, err)
+		defer resp.Body.Close()
+		if resp.StatusCode != code || resp.Header.Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s: unexpected response %d", req.Action, resp.StatusCode)
+		}
+		var result uiResponse
+		if code == 200 {
+			requireOK(t, json.NewDecoder(resp.Body).Decode(&result))
+		}
+		return result
+	}
+	load := uiRequest{Action: "load"}
+	post(load, "https://example.com", token, 403)
+	post(load, origin, "", 403)
+	initial := post(load, origin, token, 200)
+	if initial.Version != version || initial.Version == "" {
+		t.Fatal("missing version")
+	}
+	cfg := defaults()
+	cfg.Pair = post(uiRequest{Action: "newPair"}, origin, token, 200).Data.(string)
+	cfg.Host, cfg.Token, cfg.Lanes = "127.0.0.1", "browser-only", 3
+	save := uiRequest{Action: "save", Config: cfg}
+	saved := post(save, origin, token, 200)
+	if saved.Revision == initial.Revision {
+		t.Fatal("missing config revision")
+	}
+	save.Config.Lanes = 8
+	post(save, origin, token, 400)
+	data := post(load, origin, token, 200).Data.(map[string]any)
+	if data["Lanes"] != float64(3) || data["Token"] != cfg.Token || data["Pair"] != cfg.Pair {
+		t.Fatal("profile did not round-trip")
+	}
+}
+
+func TestBrowserTray(t *testing.T) {
+	if os.Getenv("PTUN_TRAY_TEST") != "1" {
+		t.Skip("needs Windows desktop")
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	app := &application{dir: t.TempDir()}
-	defer app.close()
-	w := openWindow(app)
-	if w == nil {
-		t.Fatal("WebView2 startup failed")
-	}
-	hwnd := uintptr(w.Window())
-	if app.tray == nil || !app.tray.installed {
+	opens := 0
+	tray := installTray(func() { opens++ })
+	if tray == nil {
 		t.Fatal("tray unavailable")
 	}
-	if size := app.tray.data.size; size != 976 {
-		t.Fatalf("wrong notify structure %d", size)
-	}
-	user32.NewProc("SendMessageW").Call(hwnd, wmClose, 0, 0)
+	defer tray.remove()
+	hwnd := tray.data.window
 	if visible, _, _ := user32.NewProc("IsWindowVisible").Call(hwnd); visible != 0 {
-		t.Fatal("close did not hide window")
+		t.Fatal("expected a hidden window")
 	}
 	user32.NewProc("SendMessageW").Call(hwnd, wmTray, 1, wmLeftUp)
-	if visible, _, _ := user32.NewProc("IsWindowVisible").Call(hwnd); visible == 0 {
-		t.Fatal("tray restore failed")
-	}
-	app.tray.hide()
-	t.Log("tray close and restore passed")
-	var result string
-	port := freeTCP(t)
-	requireOK(t, w.Bind("ptunTestResult", func(value string) {
-		if value == "ok" {
-			user32.NewProc("SendMessageW").Call(hwnd, wmClose, 0, 0)
-			if !app.current.snapshot().Running {
-				value = "tray closed running session"
-			}
-			if c, err := net.DialTimeout("tcp4", loopback(port), time.Second); err != nil {
-				value = err.Error()
-			} else {
-				c.Close()
-			}
-		}
-		result = value
-		app.tray.exit()
-	}))
-	timer := time.AfterFunc(20*time.Second, func() { w.Dispatch(app.tray.exit) })
+	user32.NewProc("SendMessageW").Call(hwnd, tray.restore, 0, 0)
+	timer := time.AfterFunc(5*time.Second, tray.exit)
 	defer timer.Stop()
-	go func() {
-		time.Sleep(1300 * time.Millisecond)
-		w.Dispatch(func() {
-			w.Eval(fmt.Sprintf(`(async()=>{
- const id=n=>document.getElementById(n), sleep=()=>new Promise(r=>setTimeout(r,80));
- const until=async fn=>{for(let i=0;i<100;i++){if(fn())return true;await sleep()}throw Error('timeout '+id('title').innerText+' '+id('issue').innerText)};
- let result='ok';
- try{
- await until(()=>!id("toggle").disabled);
- id("roleB").click();
- await until(()=>id("Pair").value.length===39);
- id("roleA").click();
- id("openSettings").click();
- id("Host").value="127.0.0.1"; id("Port").value="1"; id("Token").value="desktop-only";
- id('laneChoices').children[2].click();
- id('apply').click();
- await until(()=>!id('settings').open);
- id('add').click();
- id('manual').click();
- id('localPort').value="%d";id('targetPort').value="5173";id('commit').click();
- await until(()=>id('rows').rows.length===1);
- id('toggle').click();
- await until(()=>id("toggle").classList.contains("stop"));
- if(id("Token").type!=="password")throw Error("token visible");
- id('toggle').click();
- await until(()=>!id("toggle").classList.contains("stop"));
- id('toggle').click();
- await until(()=>id("toggle").classList.contains("stop"));
- await sleep();
- }catch(e){result=String(e)}
- window.chrome.webview.postMessage(JSON.stringify({id:9999,method:'ptunTestResult',params:[result]}));
-})()`, port))
-		})
-	}()
-	w.Run()
-	if result != "ok" {
-		t.Fatalf("WebView result %q", result)
+	tray.exit()
+	tray.run()
+	if opens != 2 || tray.installed {
+		t.Fatal("tray activation or shutdown failed")
 	}
-	app.close()
-	if app.tray.installed || app.current.snapshot().Running {
-		t.Fatal("tray exit left an active session")
+}
+
+// Drive the embedded management page over a real loopback connection using a
+// throwaway Chrome profile and DPAPI directory. No default-browser launch.
+func TestBrowserRoundTrip(t *testing.T) {
+	if os.Getenv("PTUN_BROWSER_TEST") != "1" {
+		t.Skip("needs Chrome and tests/ui dependencies")
 	}
-	l, err := net.Listen("tcp4", loopback(port))
+	a := &application{dir: t.TempDir()}
+	defer a.close()
+	ui, err := startUI(a)
 	requireOK(t, err)
-	l.Close()
-	restored, e := loadSettings(app.dir)
-	requireOK(t, e)
-	if restored.Lanes != 3 || restored.Role != "A" || restored.Token != "desktop-only" || restored.Pair == "" || len(restored.Mappings) != 1 || restored.Mappings[0].Local != port {
-		t.Fatal("WebView settings did not round-trip")
+	defer ui.close()
+	_, file, _, _ := runtime.Caller(0)
+	cmd := exec.CommandContext(t.Context(), "node", filepath.Join(filepath.Dir(file), "..", "tests", "ui", "browser.cjs"))
+	cmd.Stdin = strings.NewReader(ui.url)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("browser: %v %s", err, output)
 	}
-	// Give WebView2 time to close the profile handles before removing the test folder.
-	time.Sleep(1200 * time.Millisecond)
+	c, err := loadSettings(a.dir)
+	requireOK(t, err)
+	if c.Role != "B" || c.Pair == "" || c.Token != "browser-test" || len(c.Services) != 1 || c.Services[0].Target != 5173 {
+		t.Fatal("browser did not persist the expected settings")
+	}
 }

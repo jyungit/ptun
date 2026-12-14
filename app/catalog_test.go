@@ -44,9 +44,6 @@ func TestServiceCatalog(t *testing.T) {
 			t.Fatal("accepted invalid list")
 		}
 	}
-	if !strings.Contains(page("test"), "v"+version) || strings.Contains(page("test"), "__PTUN_VERSION__") {
-		t.Fatal("missing version")
-	}
 }
 
 func TestCatalogIntegration(t *testing.T) {
@@ -72,14 +69,7 @@ func TestCatalogIntegration(t *testing.T) {
 	defer a.close()
 	query := func() {
 		t.Helper()
-		_, e := a.call("services", c)
-		requireOK(t, e)
-		select {
-		case <-a.lookup.done:
-		case <-time.After(12 * time.Second):
-			t.Fatal("service query timeout")
-		}
-		got, e := a.call("servicesResult", settings{})
+		got, e := a.services(t.Context(), c)
 		requireOK(t, e)
 		if !reflect.DeepEqual(got, publishedServices(bc.Services)) {
 			t.Fatal("wrong service list")
@@ -94,16 +84,18 @@ func TestCatalogIntegration(t *testing.T) {
 	t.Log("idle visitor fetched enabled services and stopped without a tunnel")
 	wrong := c
 	wrong.Pair = newPair()
-	requireOK(t, a.beginLookup(wrong))
-	<-a.lookup.done
-	if _, e := a.call("servicesResult", settings{}); e == nil {
+	if _, e := a.services(t.Context(), wrong); e == nil {
 		t.Fatal("unpaired visitor got a result")
 	}
-	requireOK(t, a.beginLookup(c))
-	pending := a.lookup
-	a.cancelLookup()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		a.services(ctx, wrong)
+	}()
+	cancel()
 	select {
-	case <-pending.done:
+	case <-done:
 	case <-time.After(3 * time.Second):
 		t.Fatal("cancel did not release temporary visitor")
 	}

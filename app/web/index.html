@@ -2,10 +2,10 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ptun</title>
-<style>/*STYLE*/</style>
+<link rel="icon" href="/logo.svg">
+<link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -32,6 +32,8 @@
  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4 0v-7"/></symbol>
  <symbol id="i-tray" viewBox="0 0 24 24"><path d="M3 14v4q0 2 2 2h14q2 0 2-2v-4M12 3v12M7 10l5 5 5-5"/></symbol>
  <symbol id="i-lanes" viewBox="0 0 24 24"><path d="M4 19v-3m5 3v-7m5 7V8m5 11V4" stroke-width="2.5"/></symbol>
+ <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+ <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6" stroke-width="2.2"/></symbol>
 </svg>
 <header><nav>
  <div class="brand"><!--LOGO-->ptun</div>
@@ -84,14 +86,14 @@
    <strong id="emptyTitle"></strong><p id="emptyHint"></p></div>
   <div class="listHint"><i data-icon="info"></i><span id="listHint"></span></div>
  </section>
- <footer><button class="text" id="hide"><i data-icon="tray"></i>收起到托盘</button><span id="trayNote">关闭窗口后继续运行</span><div class="spacer"></div><span id="saved"></span><button class="secondary" id="save"><i data-icon="save"></i>保存配置</button></footer>
+ <footer><span id="trayNote">关闭标签页后继续运行，单击托盘图标可重新打开</span><div class="spacer"></div><span id="saved"></span><button class="secondary" id="save"><i data-icon="save"></i>保存配置</button></footer>
 </main>
 <dialog id="logs"><h2><i data-icon="log"></i>运行日志</h2><pre id="logText"></pre><p class="hint">仅显示本次运行的最近 80 条记录。</p></dialog>
 <dialog id="help"><h2><i data-icon="help"></i>使用帮助 · ptun v__PTUN_VERSION__</h2>
  <h3>1　设置服务器</h3><p>在两台电脑的「设置」中输入相同的 FRP 服务器、端口和 Token。ptun 会自动启动同目录的 frpc.exe。</p>
  <h3>2　在 B 端共享服务</h3><p>选择「B 共享端」，添加本机已有服务的 TCP 端口，例如 5173。将配对码私下交给 A，放行 B 端的 UDP 直连端口，点「开始共享」。</p>
  <h3>3　在 A 端选择服务</h3><p>粘贴配对码，点击「添加映射端口」。弹窗会获取 B 端已启用的服务。选择服务后确认本地端口，也可直接手动填写。连接前后都可添加映射。</p>
- <h3>4　后台运行</h3><p>系统托盘可用时，关闭窗口后隧道继续运行。单击托盘图标恢复窗口，右键可完全退出。编辑已有映射前请先停止隧道。</p>
+ <h3>4　后台运行</h3><p>关闭标签页后隧道继续运行。单击托盘图标或再次运行 ptun.exe 可重新打开管理页，右键托盘图标可完全退出。编辑已有映射前请先停止隧道。</p>
  <p class="info">业务数据通过 QUIC 直连传输。仅转发 TCP，入口和目标地址均为本机 127.0.0.1。</p>
 </dialog>
 <dialog id="settings">
@@ -128,9 +130,14 @@
  <form id="ruleForm">
   <div class="field" id="picker" hidden>
    <div class="pickerHead"><label for="sharedService">B 端共享服务<span id="serviceCount"></span></label><button class="text" type="button" id="manual">手动输入</button></div>
-   <div class="input"><i data-icon="server"></i><select id="sharedService"></select></div>
-   <p class="hint" id="pickerHint" role="status"></p>
+   <div class="service-picker">
+    <button id="sharedService" class="input" type="button" role="combobox" aria-expanded="false" aria-controls="service-options" disabled>
+     <i data-icon="server"></i><span class="name"></span><span class="endpoint"></span><i data-icon="chevron"></i>
+    </button>
+    <ul id="service-options" role="listbox" aria-label="B 端共享服务" hidden></ul>
+   </div>
   </div>
+  <p class="hint" id="pickerHint" role="status"></p>
   <div class="field" id="aliasField"><label for="ruleName">名称（可选）</label><div class="input"><input id="ruleName" maxlength="40" autocomplete="off" placeholder="例如 开发环境"></div></div>
   <div class="pairFields">
    <div class="field aOnly"><label for="localPort">A 端本地端口</label><div class="input"><input id="localPort" inputmode="numeric" maxlength="5" placeholder="15173" autocomplete="off"></div></div>
@@ -152,5 +159,5 @@ auth.token = "…"</pre>
 </dialog>
 <dialog id="confirm"><h2>重新生成配对码？</h2><p>保存新码后，A 端必须更新配对码才能再次连接。FRP Token 保持不变。</p><div class="actions"><button class="secondary" data-dismiss>取消</button><button id="replace" class="primary">生成新码</button></div></dialog>
 <div id="toast" role="status" hidden></div>
-<script>/*APP*/</script>
+<script type="module" src="/app.js"></script>
 </body></html>

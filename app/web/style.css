@@ -178,11 +178,33 @@ body[data-role=B] .aOnly{display:none}
 @media(max-width:780px){.connection{grid-template-columns:1fr 155px}.connection .field{grid-column:1 / -1;grid-row:2}.tag,#trayNote{display:none}.heroText{padding-inline:18px}nav button{padding-inline:7px}.heroText h1{font-size:24px}td,th{padding-inline:6px}td{font-size:13px}.mappings .cardHead{padding-inline:15px}}
 @media(max-width:530px){.network,#saved{display:none}.heroText{width:100%}.brand{font-size:22px}.brand svg{width:28px;height:28px}nav button{font-size:12px;gap:3px}nav button i{display:none}.roles button{padding-inline:4px}.connection{display:flex;flex-direction:column;align-items:stretch}.transport .smallTitle{display:none}}
 .version{padding:2px 7px;border-radius:6px;background:#edf2ff;color:#4e65cc;font-size:12px;font-weight:600;line-height:1.5;margin:5px 0 0 6px}
-#picker select{min-width:0;flex:1;background:transparent;font:inherit;color:inherit;outline:none;border:0;cursor:pointer}
-#picker select:disabled{color:var(--sub);cursor:default}
-#picker .input>i{color:var(--blue)}
-#picker .input{border-color:#ccd9fb;background:#f7f9ff}
-#picker .input:focus-within{border-color:var(--blue)}
+.service-picker { position: relative; }
+#sharedService { width: 100%; border-color: #ccd9fb; background: #f7f9ff; }
+#sharedService > i, #service-options .mark { color: var(--blue); }
+#sharedService[aria-expanded=true] { outline: none; border-color: var(--blue); background: white; }
+#sharedService[aria-expanded=true] i:last-child { transform: rotate(180deg); }
+#sharedService.placeholder .name { color: var(--sub); }
+#service-options {
+  position: absolute;
+  inset: calc(100% + 6px) 0 auto;
+  z-index: 1;
+  margin: 0;
+  padding: 5px;
+  max-height: min(172px, 36vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px #19386420;
+}
+#service-options li { display: flex; align-items: center; gap: 9px; padding: 9px 7px; border-radius: 6px; cursor: pointer; }
+#service-options li.active { background: var(--soft); }
+#service-options li[aria-selected=true] { color: #3452de; font-weight: 600; }
+.service-picker .name { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.service-picker .endpoint { font: 13px Consolas, monospace; color: #43577e; white-space: nowrap; }
+.service-picker .mark { display: flex; width: 18px; }
+#service-options li[aria-selected=false] .mark i{display:none}
 #pickerHint{margin-top:6px;font-size:12px}
 #pickerHint:empty{display:none}
 #serviceCount{color:var(--sub);font-weight:400;font-size:12px}

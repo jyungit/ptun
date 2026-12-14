@@ -6,7 +6,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// All window/tray operations run on the WebView2 message thread.
+// All window/tray operations run on the locked desktop thread.
 const (
 	wmClose      = 0x10
 	wmDestroy    = 2
@@ -17,12 +17,9 @@ const (
 	notifyDelete = 2
 )
 
-var (
-	shellNotify     = windows.NewLazySystemDLL("shell32.dll").NewProc("Shell_NotifyIconW")
-	controls        = windows.NewLazySystemDLL("comctl32.dll")
-	subclass        = controls.NewProc("SetWindowSubclass")
-	defaultSubclass = controls.NewProc("DefSubclassProc")
-)
+var shellNotify = windows.NewLazySystemDLL("shell32.dll").NewProc("Shell_NotifyIconW")
+
+const trayClass = "ptun.tray"
 
 type notifyData struct {
 	size               uint32
@@ -40,7 +37,8 @@ type notifyData struct {
 }
 type tray struct {
 	data                    notifyData
-	installed, quitting     bool
+	installed               bool
+	show                    func()
 	taskbarCreated, restore uintptr
 }
 
@@ -51,11 +49,11 @@ func registerMessage(name string) uintptr {
 	return id
 }
 func restoreExisting() bool {
-	hwnd, _, _ := user32.NewProc("FindWindowW").Call(uintptr(unsafe.Pointer(utf16("webview"))), uintptr(unsafe.Pointer(utf16("ptun"))))
+	hwnd, _, _ := user32.NewProc("FindWindowW").Call(uintptr(unsafe.Pointer(utf16(trayClass))), uintptr(unsafe.Pointer(utf16("ptun"))))
 	if hwnd == 0 {
 		return false
 	}
-	id := registerMessage("ptun.show.window.v2")
+	id := registerMessage("ptun.open.browser")
 	if id == 0 {
 		return false
 	}
@@ -67,17 +65,7 @@ func (t *tray) notify(action uintptr) bool {
 	ok, _, _ := shellNotify.Call(action, uintptr(unsafe.Pointer(&t.data)))
 	return ok != 0
 }
-func (t *tray) show() {
-	user32.NewProc("ShowWindow").Call(t.data.window, 9) // SW_RESTORE
-	user32.NewProc("SetForegroundWindow").Call(t.data.window)
-}
-func (t *tray) hide() {
-	if t.installed {
-		user32.NewProc("ShowWindow").Call(t.data.window, 0)
-	}
-}
 func (t *tray) exit() {
-	t.quitting = true
 	user32.NewProc("PostMessageW").Call(t.data.window, wmClose, 0, 0)
 }
 func (t *tray) remove() {
@@ -94,7 +82,7 @@ func (t *tray) menu() {
 	}
 	defer user32.NewProc("DestroyMenu").Call(menu)
 	appendItem := user32.NewProc("AppendMenuW")
-	appendItem.Call(menu, 0, 1, uintptr(unsafe.Pointer(utf16("打开 ptun"))))
+	appendItem.Call(menu, 0, 1, uintptr(unsafe.Pointer(utf16("打开管理页"))))
 	appendItem.Call(menu, 0x800, 0, 0)
 	appendItem.Call(menu, 0, 2, uintptr(unsafe.Pointer(utf16("退出 ptun 并停止隧道"))))
 	var point struct{ X, Y int32 }
@@ -109,7 +97,7 @@ func (t *tray) menu() {
 		t.exit()
 	}
 }
-func (t *tray) proc(hwnd, msg, wp, lp, id, ref uintptr) uintptr {
+func (t *tray) proc(hwnd, msg, wp, lp uintptr) uintptr {
 	switch msg {
 	case wmTray:
 		switch lp {
@@ -119,18 +107,16 @@ func (t *tray) proc(hwnd, msg, wp, lp, id, ref uintptr) uintptr {
 			t.menu()
 		}
 		return 0
-	case wmClose:
-		if t.installed && !t.quitting {
-			t.hide()
-			return 0
-		}
 	case wmDestroy:
 		t.remove()
+		user32.NewProc("PostQuitMessage").Call(0)
+		return 0
 	case t.taskbarCreated:
-		if msg != 0 && !t.quitting {
+		if msg != 0 {
 			t.installed = t.notify(notifyAdd)
 			if !t.installed {
-				t.show()
+				alert("无法恢复托盘图标，ptun 将退出。")
+				t.exit()
 			}
 			return 0
 		}
@@ -140,26 +126,66 @@ func (t *tray) proc(hwnd, msg, wp, lp, id, ref uintptr) uintptr {
 			return 0
 		}
 	}
-	ret, _, _ := defaultSubclass.Call(hwnd, msg, wp, lp)
+	ret, _, _ := user32.NewProc("DefWindowProcW").Call(hwnd, msg, wp, lp)
 	return ret
 }
-func installTray(hwnd uintptr) *tray {
-	t := &tray{taskbarCreated: registerMessage("TaskbarCreated"), restore: registerMessage("ptun.show.window.v2")}
+
+// A hidden top-level window receives shell broadcasts (including Explorer
+// restarts), tray callbacks and the second-instance activation message.
+type windowClass struct {
+	style                    uint32
+	proc                     uintptr
+	classExtra, windowExtra  int32
+	instance                 windows.Handle
+	icon, cursor, background uintptr
+	menu, name               *uint16
+}
+
+func installTray(show func()) *tray {
+	t := &tray{show: show, taskbarCreated: registerMessage("TaskbarCreated"), restore: registerMessage("ptun.open.browser")}
 	var module windows.Handle
 	if windows.GetModuleHandleEx(0, nil, &module) != nil {
 		return nil
 	}
 	icon, _, _ := user32.NewProc("LoadImageW").Call(uintptr(module), 2, 1, 0, 0, 0x8040)
 	if icon == 0 {
+		icon, _, _ = user32.NewProc("LoadIconW").Call(0, 32512) // IDI_APPLICATION in development builds
+	}
+	class := windowClass{proc: windows.NewCallback(t.proc), instance: module, name: utf16(trayClass)}
+	atom, _, _ := user32.NewProc("RegisterClassW").Call(uintptr(unsafe.Pointer(&class)))
+	if atom == 0 {
+		return nil
+	}
+	hwnd, _, _ := user32.NewProc("CreateWindowExW").Call(0, atom, uintptr(unsafe.Pointer(utf16("ptun"))), 0, 0, 0, 0, 0, 0, 0, uintptr(module), 0)
+	if hwnd == 0 {
 		return nil
 	}
 	t.data = notifyData{size: uint32(unsafe.Sizeof(t.data)), window: hwnd, id: 1, flags: 7, message: wmTray, icon: icon}
 	label, _ := windows.UTF16FromString("ptun v" + version + " · 点对点隧道")
 	copy(t.data.tip[:], label)
-	ok, _, _ := subclass.Call(hwnd, windows.NewCallback(t.proc), 1, 0)
-	if ok == 0 {
+	t.installed = t.notify(notifyAdd)
+	if !t.installed {
+		user32.NewProc("DestroyWindow").Call(hwnd)
 		return nil
 	}
-	t.installed = t.notify(notifyAdd)
 	return t
+}
+
+func (t *tray) run() {
+	var msg struct {
+		hwnd    uintptr
+		message uint32
+		wp, lp  uintptr
+		time    uint32
+		x, y    int32
+		private uint32
+	}
+	get, dispatch := user32.NewProc("GetMessageW"), user32.NewProc("DispatchMessageW")
+	for {
+		ok, _, _ := get.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0)
+		if int32(ok) <= 0 {
+			return
+		}
+		dispatch.Call(uintptr(unsafe.Pointer(&msg)))
+	}
 }

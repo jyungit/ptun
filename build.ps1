@@ -14,16 +14,15 @@ try {
     if ($LASTEXITCODE) { throw 'Could not embed Windows resources' }
     & $go build -trimpath -ldflags '-s -w -H=windowsgui' -o dist/ptun/ptun.exe ./app
     if ($LASTEXITCODE) { throw 'Build failed' }
-    Copy-Item -LiteralPath $Frpc -Destination 'dist\ptun\frpc.exe' -Force
+    $client = 'dist\ptun\frpc.exe'
+    if (!(Test-Path -LiteralPath $client) -or (Get-FileHash -LiteralPath $client).Hash -ne (Get-FileHash -LiteralPath $Frpc).Hash) {
+        Copy-Item -LiteralPath $Frpc -Destination $client -Force
+    }
     Copy-Item -LiteralPath 'docs\LICENSE-frp.txt','docs\README.md' -Destination 'dist\ptun' -Force
     $notices = @('Go', (Get-Content -Raw -LiteralPath (Join-Path (& $go env GOROOT) 'LICENSE')))
-    foreach ($module in @('github.com/jchv/go-webview2','github.com/jchv/go-winloader','github.com/quic-go/quic-go','golang.org/x/sys','golang.org/x/net','golang.org/x/crypto')) {
+    foreach ($module in @('github.com/quic-go/quic-go','golang.org/x/sys','golang.org/x/net','golang.org/x/crypto')) {
         $dir = & $go list -m -f '{{.Dir}}' $module
-        $name = if ($module -eq 'github.com/jchv/go-winloader') { 'LICENSE.md' } else { 'LICENSE' }
-        $notices += @($module, (Get-Content -Raw -LiteralPath (Join-Path $dir $name)))
-        if ($module -eq 'github.com/jchv/go-webview2') {
-            $notices += @('Microsoft WebView2 SDK', (Get-Content -Raw -LiteralPath (Join-Path $dir 'webviewloader\sdk\LICENSE.txt')))
-        }
+        $notices += @($module, (Get-Content -Raw -Encoding utf8 -LiteralPath (Join-Path $dir 'LICENSE')))
     }
     Set-Content -LiteralPath 'dist\ptun\NOTICE.txt' -Value ($notices -join [Environment]::NewLine) -Encoding utf8
     $files = @('ptun.exe','frpc.exe','README.md','LICENSE-frp.txt','NOTICE.txt') | ForEach-Object {Join-Path 'dist\ptun' $_}

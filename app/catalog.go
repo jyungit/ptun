@@ -68,57 +68,35 @@ func fetchServices(ctx context.Context, addr string, tc *tls.Config) ([]sharedSe
 	return decodeServices(res.Body)
 }
 
-// One lookup per open dialog. All application methods run on the UI thread.
-// The result is read only after done closes, and never saved in the profile.
-type catalogLookup struct {
-	cancel context.CancelFunc
-	done   chan struct{}
-	list   []sharedService
-	err    error
-}
-
-func (a *application) cancelLookup() {
-	if a.lookup != nil {
-		a.lookup.cancel()
-		a.lookup = nil
-	}
-}
-
-func (a *application) beginLookup(c settings) error {
-	a.cancelLookup()
+// Each dialog owns one HTTP request. Closing it cancels only that visitor.
+func (a *application) services(ctx context.Context, c settings) ([]sharedService, error) {
 	if c.Role != "A" {
-		return errors.New("仅访问端可获取共享服务")
+		return nil, errors.New("仅访问端可获取共享服务")
 	}
 	if err := c.check(true); err != nil {
-		return err
+		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	job := &catalogLookup{cancel: cancel, done: make(chan struct{})}
-	a.lookup = job
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	a.mu.Lock()
 	active := a.current
-	if !active.snapshot().Running {
-		active = nil
+	a.mu.Unlock()
+	var list []sharedService
+	var err error
+	if active.snapshot().Running {
+		list, err = active.lookupServices(ctx)
+	} else {
+		temp := makeSession()
+		err = temp.withSignal(ctx, a.dir, c, func(ctx context.Context) error {
+			var lookupErr error
+			list, lookupErr = temp.lookupServices(ctx)
+			return lookupErr
+		})
 	}
-	dir := a.dir
-	a.lookups.Go(func() {
-		defer close(job.done)
-		defer cancel()
-		if active != nil {
-			job.list, job.err = active.lookupServices(ctx)
-		} else {
-			// An idle A needs only a short-lived visitor, no QUIC or TCP mappings.
-			temp := makeSession()
-			job.err = temp.withSignal(ctx, dir, c, func(ctx context.Context) error {
-				var err error
-				job.list, err = temp.lookupServices(ctx)
-				return err
-			})
-		}
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			job.err = errors.New("获取服务超时，请检查 B 端和 FRP 设置")
-		}
-	})
-	return nil
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return nil, errors.New("获取服务超时，请检查 B 端和 FRP 设置")
+	}
+	return list, err
 }
 
 func (s *session) lookupServices(ctx context.Context) ([]sharedService, error) {

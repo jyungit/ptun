@@ -2,6 +2,8 @@
 
 Windows x64 点对点 TCP 隧道。两端用 FRP STCP 交换连接地址，多个本地 TCP 端口共享一组 QUIC 连接。参见 [使用说明](docs/README.md)、[主界面](docs/ptun-preview.png)、[添加映射端口](docs/ptun-services.png) 和 [设置](docs/ptun-settings.png)。
 
+双击 **ptun.exe** 会在默认浏览器打开管理页。关闭标签页后隧道继续运行，单击托盘图标或再次运行程序即可重新打开。右键托盘图标可退出程序。
+
 在 A 端填好 FRP 配置并粘贴配对码后，打开 **添加映射端口** 即可选择 B 端已启用的服务。弹窗每次打开时获取一次列表。选择服务会自动填入名称和端口，本地端口可以调整。隧道运行期间也能添加新映射。
 
 ## 为什么做 ptun
@@ -16,16 +18,16 @@ Windows x64 点对点 TCP 隧道。两端用 FRP STCP 交换连接地址，多�
 
 | 路径 | 内容 |
 | --- | --- |
-| `app/` | Go 程序、原生窗口与托盘、隧道和 Go 测试 |
-| `app/web/` | 编译到程序中的 HTML、CSS、JavaScript、图标与应用清单 |
+| `app/` | Go 程序、本机管理服务与托盘、隧道和 Go 测试 |
+| `app/web/` | 内嵌的 HTML、CSS、原生 JavaScript、图标与应用清单 |
 | `docs/` | 打包用的说明、FRP 许可证和界面预览 |
-| `tests/ui/` | 使用示例数据的界面交互测试 |
+| `tests/ui/` | Chrome 交互及本机服务联调测试 |
 | `.tools/` | 本机 Go 工具链和 FRP 0.71.0 可执行文件，已忽略 |
 | `dist/` | 构建和测试输出，已忽略 |
 
 ## 构建
 
-在项目根目录用 PowerShell 7 执行以下命令。
+在项目根目录用 PowerShell 7 执行以下命令。Go 会直接嵌入管理页面，构建和运行都不需要 Node.js。
 
 ```powershell
 .\build.ps1
@@ -35,7 +37,7 @@ Windows x64 点对点 TCP 隧道。两端用 FRP STCP 交换连接地址，多�
 
 ## 验证
 
-本机可以直接使用项目内的 Go 工具链。
+修改 `app/web/` 后重新编译 Go 程序即可。
 
 ```powershell
 $go = '.\.tools\go\bin\go.exe'
@@ -43,19 +45,21 @@ $go = '.\.tools\go\bin\go.exe'
 & $go test ./...
 ```
 
-完整联调还需要 WebView2、Windows 桌面会话和 `.tools\frp` 下的 frpc.exe 与 frps.exe。先构建一次以生成 Windows 图标资源。以下命令使用本地回环地址和临时测试配置。
+完整联调还需要 Node.js、Chrome、Windows 桌面会话和 `.tools\frp` 下的 frpc.exe 与 frps.exe。先构建一次以生成 Windows 图标资源。以下命令使用本地回环地址和临时测试配置。
 
 ```powershell
 & $go test -c -o .tools/frp/ptun.test.exe ./app
 $env:FAST_PROXY_FRP_TEST = '1'
-$env:PTUN_WEBVIEW_TEST = '1'
+npm ci --prefix tests/ui
+$env:PTUN_TRAY_TEST = '1'
+$env:PTUN_BROWSER_TEST = '1'
 $env:PTUN_TEST_HOST = ''
-.\.tools\frp\ptun.test.exe -test.v -test.timeout=145s
+.\.tools\frp\ptun.test.exe '-test.v' '-test.timeout=145s'
 ```
 
-如需使用授权的 FRP 服务器验证地址交换，可在当前终端临时设置 `PTUN_TEST_HOST` 和 `PTUN_TEST_TOKEN`，再单独运行 `.\.tools\frp\ptun.test.exe -test.run=^TestDesktopTunnel$`。该测试使用服务器的 7001 端口，业务数据在本机回环传输。
+如需使用授权的 FRP 服务器验证地址交换，可在当前终端临时设置 `PTUN_TEST_HOST` 和 `PTUN_TEST_TOKEN`，再单独运行 `.\.tools\frp\ptun.test.exe '-test.run=^TestDesktopTunnel$'`。该测试使用服务器的 7001 端口，业务数据在本机回环传输。
 
-界面交互测试使用 Node.js 和本机 Chrome，截图写入 `dist/ui-tests/`。
+单独测试界面时使用模拟数据、Node.js 和本机 Chrome，截图写入 `dist/ui-tests/`。
 
 ```powershell
 npm ci --prefix tests/ui
