@@ -11,3 +11,4 @@ peer.cert
 endpoint.txt
 endpoint.tmp
 signal-*.toml
+/.idea/
