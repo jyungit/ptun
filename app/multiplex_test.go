@@ -16,6 +16,31 @@ import (
 	"github.com/quic-go/quic-go"
 )
 
+func TestMappingBindScope(t *testing.T) {
+	for _, tc := range []struct {
+		allowLAN bool
+		wantIP   string
+	}{{false, "127.0.0.1"}, {true, "0.0.0.0"}} {
+		l, err := bindLocal(t.Context(), mapping{AllowLAN: tc.allowLAN})
+		requireOK(t, err)
+		defer l.Close()
+		if got := l.Addr().(*net.TCPAddr).IP.String(); got != tc.wantIP {
+			t.Fatalf("AllowLAN=%v: bound %s, want %s", tc.allowLAN, got, tc.wantIP)
+		}
+	}
+}
+
+func TestLANRejectsOccupiedLoopback(t *testing.T) {
+	occupied, err := net.Listen("tcp4", loopback(0))
+	requireOK(t, err)
+	defer occupied.Close()
+	m := mapping{Local: occupied.Addr().(*net.TCPAddr).Port, AllowLAN: true}
+	if l, err := bindLocal(t.Context(), m); err == nil {
+		l.Close()
+		t.Fatal("LAN mapping accepted a port owned by a loopback service")
+	}
+}
+
 func TestRulesAndLanes(t *testing.T) {
 	c := defaults()
 	c.Host, c.Token, c.Pair = "localhost", "test", newPair()
@@ -29,6 +54,7 @@ func TestRulesAndLanes(t *testing.T) {
 	}
 	c.Lanes = 4
 	c.Mappings[1].Local = 15001
+	c.Mappings[1].AllowLAN = true
 	if c.check(true) == nil {
 		t.Fatal("duplicate port accepted")
 	}
@@ -81,8 +107,8 @@ func echoService(t *testing.T, tag byte) int {
 	}()
 	return l.Addr().(*net.TCPAddr).Port
 }
-func verifyEcho(port int, tag byte) error {
-	c, err := net.DialTimeout("tcp4", loopback(port), time.Second)
+func verifyEcho(address string, tag byte) error {
+	c, err := net.DialTimeout("tcp4", address, time.Second)
 	if err != nil {
 		return err
 	}
@@ -101,10 +127,37 @@ func verifyEcho(port int, tag byte) error {
 		return err
 	}
 	if len(result) != len(data)+1 || result[0] != tag || !bytes.Equal(data, result[1:]) {
-		return fmt.Errorf("port %d wrong service/data (%d bytes)", port, len(result))
+		return fmt.Errorf("%s wrong service/data (%d bytes)", address, len(result))
 	}
 	return nil
 }
+
+// Exercise both scopes on this machine, without relying on a second LAN host.
+func checkLANAccess(t *testing.T, localOnly, shared int) {
+	t.Helper()
+	addrs, err := net.InterfaceAddrs()
+	requireOK(t, err)
+	chosen := os.Getenv("PTUN_TEST_LAN_IP")
+	for _, addr := range addrs {
+		n, ok := addr.(*net.IPNet)
+		if !ok || n.IP.To4() == nil || !n.IP.IsPrivate() || chosen != "" && n.IP.String() != chosen {
+			continue
+		}
+		host := n.IP.String()
+		requireOK(t, verifyEcho(fmt.Sprintf("%s:%d", host, shared), 2))
+		if c, err := net.DialTimeout("tcp4", fmt.Sprintf("%s:%d", host, localOnly), 300*time.Millisecond); err == nil {
+			c.Close()
+			t.Fatal("loopback-only mapping accepted a LAN connection")
+		}
+		t.Logf("verified both mapping scopes on %s", host)
+		return
+	}
+	if chosen != "" {
+		t.Fatal("PTUN_TEST_LAN_IP must be a local private IPv4 address")
+	}
+	t.Log("no private IPv4 interface available for LAN test")
+}
+
 func TestMultiPort(t *testing.T) {
 	if os.Getenv("FAST_PROXY_FRP_TEST") != "1" {
 		t.Skip("requires local frpc/frps")
@@ -117,7 +170,7 @@ func TestMultiPort(t *testing.T) {
 	requireOK(t, e)
 	off := unavailable.Addr().(*net.TCPAddr).Port
 	unavailable.Close()
-	c.Mappings = []mapping{{Local: freeTCP(t), Target: p, Enabled: true}, {Local: freeTCP(t), Target: q, Enabled: true}, {Local: freeTCP(t), Target: disabled, Enabled: true}, {Local: freeTCP(t), Target: off, Enabled: true}, {Local: freeTCP(t), Target: p}}
+	c.Mappings = []mapping{{Local: freeTCP(t), Target: p, Enabled: true}, {Local: freeTCP(t), Target: q, Enabled: true, AllowLAN: true}, {Local: freeTCP(t), Target: disabled, Enabled: true}, {Local: freeTCP(t), Target: off, Enabled: true}, {Local: freeTCP(t), Target: p}}
 	c.Services = []mapping{{Target: q, Enabled: true}, {Target: disabled}, {Target: p, Enabled: true}, {Target: off, Enabled: true}}
 	for _, n := range []int{1, 3, 8} {
 		t.Run(fmt.Sprint(n), func(t *testing.T) {
@@ -153,10 +206,11 @@ func TestMultiPort(t *testing.T) {
 				}
 				waitState(t, a, func(s status) bool { return s.Ports[local].Error == reason })
 			}
+			checkLANAccess(t, c.Mappings[0].Local, c.Mappings[1].Local)
 			var wg sync.WaitGroup
 			for i := range 6 {
 				wg.Go(func() {
-					if e := verifyEcho(c.Mappings[i%2].Local, byte(1+i%2)); e != nil {
+					if e := verifyEcho(loopback(c.Mappings[i%2].Local), byte(1+i%2)); e != nil {
 						t.Error(e)
 					}
 				})

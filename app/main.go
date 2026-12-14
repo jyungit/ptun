@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/quic-go/quic-go"
@@ -34,6 +35,7 @@ func main() {
 	initKey := flag.Bool("init", false, "create identity if missing and export public certificate")
 	router := flag.String("router", "192.168.101.1", "B NAT-PMP gateway")
 	port := flag.Int("port", 15173, "local TCP port")
+	allowLAN := flag.Bool("allow-lan", false, "listen on all IPv4 interfaces for the A TCP port")
 	parallel := flag.Int("lanes", 4, "QUIC connections (1-8)")
 	target := flag.Int("target", 5173, "B service port")
 	frpcConfig := flag.String("frpc-config", "", "manage sibling frpc.exe with a dedicated STCP config")
@@ -47,7 +49,7 @@ func main() {
 	if *target < 1 || *target > 65535 || opts.Lanes < 1 || opts.Lanes > maxLanes {
 		log.Fatal("invalid target or lanes")
 	}
-	opts.Mappings = []mapping{{Local: *port, Target: *target, Enabled: true}}
+	opts.Mappings = []mapping{{Local: *port, Target: *target, Enabled: true, AllowLAN: !*server && *allowLAN}}
 	if *server {
 		opts.Role = "B"
 		opts.Services = opts.Mappings
@@ -193,13 +195,27 @@ func serve(ctx context.Context, tc *tls.Config, opts settings, store *endpointSt
 	}
 }
 
-func bindLocal(port int) (*net.TCPListener, error) {
-	local := loopback(port)
-	l, err := net.ListenTCP("tcp4", net.TCPAddrFromAddrPort(netip.MustParseAddrPort(local)))
+func bindLocal(ctx context.Context, m mapping) (*net.TCPListener, error) {
+	local := loopback(m.Local)
+	var lc net.ListenConfig
+	if m.AllowLAN {
+		local = fmt.Sprintf("0.0.0.0:%d", m.Local)
+		// On Windows a wildcard bind can otherwise coexist with another
+		// service on 127.0.0.1, sending local and LAN clients to different apps.
+		lc.Control = func(_, _ string, c syscall.RawConn) error {
+			const soExclusiveAddrUse = ^syscall.SO_REUSEADDR // WinSock2.h
+			var sockErr error
+			err := c.Control(func(fd uintptr) {
+				sockErr = syscall.SetsockoptInt(syscall.Handle(fd), syscall.SOL_SOCKET, soExclusiveAddrUse, 1)
+			})
+			return errors.Join(err, sockErr)
+		}
+	}
+	l, err := lc.Listen(ctx, "tcp4", local)
 	if err != nil {
 		return nil, fmt.Errorf("无法监听 %s，请检查端口占用或更换本地端口。%w", local, err)
 	}
-	return l, nil
+	return l.(*net.TCPListener), nil
 }
 
 func client(ctx context.Context, tc *tls.Config, opts settings, sess *session) error {
@@ -221,7 +237,7 @@ func client(ctx context.Context, tc *tls.Config, opts settings, sess *session) e
 	defer closeAll()
 	defer cancel(nil)
 	for _, m := range rules {
-		l, err := bindLocal(m.Local)
+		l, err := bindLocal(ctx, m)
 		if err != nil {
 			return err
 		}
@@ -325,7 +341,7 @@ func client(ctx context.Context, tc *tls.Config, opts settings, sess *session) e
 			if err := checkRules(next.Mappings, false); err != nil {
 				return settings{}, err
 			}
-			l, err := bindLocal(m.Local)
+			l, err := bindLocal(ctx, m)
 			if err != nil {
 				return settings{}, err
 			}

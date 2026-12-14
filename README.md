@@ -6,6 +6,8 @@ Windows x64 点对点 TCP 隧道。两端用 FRP STCP 交换连接地址，多�
 
 在 A 端填好 FRP 配置并粘贴配对码后，打开 **添加映射端口** 即可选择 B 端已启用的服务。弹窗每次打开时获取一次列表。选择服务会自动填入名称和端口，本地端口可以调整。隧道运行期间也能添加新映射。
 
+A 端的映射默认仅本机可用。需要其他设备访问时，为对应映射打开 **允许局域网访问**（命令行使用 `-allow-lan`）。这会监听所有 IPv4 网卡，请用防火墙将该 TCP 端口限制在可信网段。
+
 ## 为什么做 ptun
 
 最初，我想从家里的电脑访问工作室的服务。两边都没有公网 IPv4，家里也没有 IPv6。通过 [frp](https://github.com/fatedier/frp) 中继可以连通，但传输速度受限于中继服务器的带宽。我试过官方的 XTCP，在这两条宽带之间始终没能建立直连。
@@ -55,7 +57,7 @@ $go = '.\.tools\go\bin\go.exe'
 & $go test ./...
 ```
 
-完整联调还需要 Node.js、Chrome、Windows 桌面会话和 `.tools\frp` 下的 frpc.exe 与 frps.exe。先构建一次以生成 Windows 图标资源。以下命令使用本地回环地址和临时测试配置。
+完整联调还需要 Node.js、Chrome、Windows 桌面会话和 `.tools\frp` 下的 frpc.exe 与 frps.exe。先构建一次以生成 Windows 图标资源。以下命令使用临时配置。局域网测试会短暂在所有 IPv4 网卡上开放随机 TCP 端口，使用本机私网地址验证转发，其余测试连接使用本地回环地址。
 
 ```powershell
 & $go test -c -o .tools/frp/ptun.test.exe ./app

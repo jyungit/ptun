@@ -94,7 +94,7 @@
  <h3>2　在 B 端共享服务</h3><p>选择「B 共享端」，添加本机已有服务的 TCP 端口，例如 5173。将配对码私下交给 A，放行 B 端的 UDP 直连端口，点「开始共享」。</p>
  <h3>3　在 A 端选择服务</h3><p>粘贴配对码，点击「添加映射端口」。弹窗会获取 B 端已启用的服务。选择服务后确认本地端口，也可直接手动填写。连接前后都可添加映射。</p>
  <h3>4　后台运行</h3><p>关闭标签页后隧道继续运行。单击托盘图标或再次运行 ptun.exe 可重新打开管理页，右键托盘图标可完全退出。编辑已有映射前请先停止隧道。</p>
- <p class="info">业务数据通过 QUIC 直连传输。仅转发 TCP，入口和目标地址均为本机 127.0.0.1。</p>
+ <p class="info">仅转发 TCP。A 端默认仅限本机访问。开启「允许局域网访问」后，其他设备可通过 A 端的局域网 IP 和本地端口连接。B 端目标始终为 127.0.0.1。</p>
 </dialog>
 <dialog id="settings">
  <h2><i data-icon="tune"></i>设置</h2>
@@ -143,7 +143,8 @@
    <div class="field aOnly"><label for="localPort">A 端本地端口</label><div class="input"><input id="localPort" inputmode="numeric" maxlength="5" placeholder="15173" autocomplete="off"></div></div>
    <div class="field" id="targetField"><label id="targetLabel" for="targetPort">B 端服务端口</label><div class="input"><input id="targetPort" inputmode="numeric" maxlength="5" placeholder="5173" autocomplete="off"></div></div>
   </div>
-  <p class="info" id="example"></p>
+  <label class="lanOption aOnly">允许局域网访问<input type="checkbox" role="switch" id="allowLAN" aria-describedby="example" autocomplete="off"></label>
+  <p class="info" id="example" aria-live="polite"></p>
   <p class="validation" id="ruleError" role="alert"></p>
   <div class="actions"><button type="button" class="secondary" data-dismiss>取消</button><button type="submit" id="commit" class="primary">添加</button></div>
  </form>

@@ -103,12 +103,12 @@ func TestCatalogIntegration(t *testing.T) {
 	requireOK(t, e)
 	waitState(t, a.current, func(v status) bool { return v.Paths == c.Lanes })
 	query()
-	add := func(local, target int) error {
-		_, e := a.call("map", settings{Mappings: []mapping{{Name: "服务", Local: local, Target: target}}})
+	add := func(local, target int, allowLAN bool) error {
+		_, e := a.call("map", settings{Mappings: []mapping{{Name: "服务", Local: local, Target: target, AllowLAN: allowLAN}}})
 		return e
 	}
 	first := freeTCP(t)
-	requireOK(t, add(first, p))
+	requireOK(t, add(first, p, false))
 	conn, e := net.DialTimeout("tcp4", loopback(first), time.Second)
 	requireOK(t, e)
 	defer conn.Close()
@@ -119,13 +119,14 @@ func TestCatalogIntegration(t *testing.T) {
 	if tag[0] != 1 {
 		t.Fatal("wrong service")
 	}
-	if err := add(p, q); err == nil {
+	if err := add(p, q, true); err == nil {
 		t.Fatal("occupied port not rejected")
 	}
 	query()
 	second := freeTCP(t)
-	requireOK(t, add(second, q))
-	requireOK(t, verifyEcho(second, 2))
+	requireOK(t, add(second, q, true))
+	requireOK(t, verifyEcho(loopback(second), 2))
+	checkLANAccess(t, first, second)
 	_, e = conn.Write([]byte{99})
 	requireOK(t, e)
 	_, e = io.ReadFull(conn, tag)
@@ -135,7 +136,7 @@ func TestCatalogIntegration(t *testing.T) {
 	}
 	got, e := loadSettings(a.dir)
 	requireOK(t, e)
-	if len(got.Mappings) != 2 || got.Mappings[0].Local != first || got.Mappings[1].Local != second || len(got.Services) != 0 {
+	if len(got.Mappings) != 2 || got.Mappings[0].Local != first || got.Mappings[1].Local != second || got.Mappings[0].AllowLAN || !got.Mappings[1].AllowLAN || len(got.Services) != 0 {
 		t.Fatal("saved incorrect settings")
 	}
 	t.Log("connected lookup and live additions kept the original TCP stream open")

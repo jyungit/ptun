@@ -27,10 +27,11 @@ import (
 const profileName = "profile.dat"
 
 type mapping struct {
-	Name    string
-	Local   int
-	Target  int
-	Enabled bool
+	Name     string
+	Local    int
+	Target   int
+	Enabled  bool
+	AllowLAN bool
 }
 
 type settings struct {

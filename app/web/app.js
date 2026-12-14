@@ -85,7 +85,14 @@ function renderRows(locked){
     parent.append(el);return el;
    }
    const address='127.0.0.1:'+local(m);
-   button(ports[b?1:0],'复制 '+address,'copy','copy',()=>copy(address,'已复制 '+address));
+   const lan=!b&&m.AllowLAN;
+   button(ports[b?1:0],(lan?'复制本机地址 ':'复制 ')+address,'copy','copy',()=>copy(address,'已复制 '+address));
+   if(lan){
+    const tag=document.createElement('span');
+    tag.className='lanTag';tag.textContent='局域网';
+    tag.title='其他设备可通过 A 端的局域网 IP 和端口 '+m.Local+' 访问';
+    ports[0].after(tag);
+   }
    const sw=button(row.cells[5],m.Enabled?'停用':'启用','toggle',null,()=>{
     if(!m.Enabled&&duplicate(local(m),i)){toast('端口已被另一条启用的配置使用');return}
     m.Enabled=!m.Enabled;edit();
@@ -134,7 +141,7 @@ function render(){
  text('targetHead',b?'本机端口 · B':'服务端口 · B');
  text('emptyTitle',b?'尚未共享服务':'尚未添加映射');
  text('emptyHint',b?'添加希望 A 端访问的本机 TCP 服务。':'添加映射时可选择 B 端共享服务，也可手动输入端口。');
- text('listHint',running?'停止隧道后可以编辑或删除已有配置。':b?'只开放已启用的本机 TCP 端口，A 端按端口号访问。':'通过 127.0.0.1 和本地端口访问 B 端服务。');
+ text('listHint',running?'停止隧道后可以编辑或删除已有配置。':b?'只开放已启用的本机 TCP 端口，A 端按端口号访问。':'默认仅本机可访问。标有「局域网」的映射也可通过 A 端的局域网 IP 访问。');
  $('add').hidden=running&&b;
  $('add').disabled=busy||!!state.Stopping;
  $('add').querySelector('span').textContent=b?'添加服务':'添加映射端口';
@@ -297,6 +304,11 @@ function duplicate(value,except){
  return rules().some((m,i)=>i!==except&&m.Enabled&&value===local(m));
 }
 function updateExample(){
+ if(!server()&&$('allowLAN').checked){
+  const l=port($('localPort').value)||'本地端口';
+  text('example','其他设备可连接 A 端的局域网 IP:'+l+'。此端口会监听所有 IPv4 网卡，请用防火墙限制来源，仅允许可信设备访问。');
+  return;
+ }
  if($('targetField').hidden&&!$('targetPort').value){
   text('example','选择服务后会自动使用 B 端配置的端口。你只需确认 A 端的本地端口。');
   return;
@@ -360,6 +372,7 @@ function openRule(i=-1){
  text('ruleTitle',adding?'添加映射端口':(m?'编辑':'添加')+(server()?'服务':'映射'));
  text('commit',m?'确定':state.Running?'保存并启用':'添加');
  $('ruleName').value=m?.Name||'';
+ $('allowLAN').checked=!server()&&!!m?.AllowLAN;
  $('localPort').value=m?.Local||'';
  $('localPort').dataset.suggested='';
  $('targetPort').value=m?.Target||'';
@@ -369,20 +382,20 @@ function openRule(i=-1){
  $('rule').showModal();
  if(adding)loadServices();
 }
-$('localPort').oninput=$('targetPort').oninput=updateExample;
+$('allowLAN').onchange=$('localPort').oninput=$('targetPort').oninput=updateExample;
 $('add').onclick=()=>openRule();
 $('ruleForm').onsubmit=async e=>{
  e.preventDefault();
  if(busy)return;
  if($('targetField').hidden&&!$('targetPort').value){text('ruleError','请选择要访问的 B 端服务');return}
- const m={Name:$('ruleName').value.trim(),Local:server()?0:port($('localPort').value),Target:port($('targetPort').value),Enabled:rules()[editing]?.Enabled??true};
+ const m={Name:$('ruleName').value.trim(),Local:server()?0:port($('localPort').value),Target:port($('targetPort').value),Enabled:rules()[editing]?.Enabled??true,AllowLAN:!server()&&$('allowLAN').checked};
  if(!local(m)||!m.Target||local(m)>65535||m.Target>65535){text('ruleError','端口须为 1 到 65535 之间的整数');return}
  if(m.Enabled&&duplicate(local(m),editing)){text('ruleError','本机端口 '+local(m)+' 已被其他映射或服务使用');return}
  if(state.Running){
   busy=true;$('commit').disabled=true;
   try{
    config=await rpc('map',{Mappings:[m]});
-   $('rule').close();dirty=false;toast('已保存并启用 127.0.0.1:'+m.Local);
+   $('rule').close();dirty=false;toast(m.AllowLAN?'已启用端口 '+m.Local+' 的局域网访问':'已保存并启用 127.0.0.1:'+m.Local);
   }catch(err){text('ruleError',String(err))}
   finally{busy=false;$('commit').disabled=false;render()}
   return;
