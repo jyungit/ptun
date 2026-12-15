@@ -46,8 +46,10 @@ type laneSlot struct {
 }
 type session struct {
 	mu                               sync.Mutex
+	ownerMu                          sync.Mutex
 	state                            status
 	lanes                            []laneSlot
+	flows                            map[int]map[string]*flow
 	first                            chan struct{}
 	endpoint                         netip.AddrPort
 	lastExchange, lastMapping, since time.Time
@@ -62,7 +64,11 @@ type session struct {
 }
 
 func makeSession() *session {
-	return &session{state: status{Ports: make(map[int]portStatus)}, first: make(chan struct{}), done: make(chan struct{})}
+	return &session{
+		state: status{Ports: make(map[int]portStatus)},
+		flows: make(map[int]map[string]*flow),
+		first: make(chan struct{}), done: make(chan struct{}),
+	}
 }
 func (s *session) event(text string) {
 	items := append(s.state.Events, time.Now().Format("15:04:05")+"  "+text)
@@ -126,6 +132,7 @@ func (s *session) track(l *lane, index int) int {
 		s.since = time.Now()
 		s.event("QUIC 直连已建立，双向身份验证通过")
 	}
+	l.number = index + 1
 	s.lanes[index].active = l
 	return index
 }
@@ -188,20 +195,6 @@ func (s *session) serviceResult(port int, code byte) {
 		}
 		s.event(fmt.Sprintf("端口 %d · %s", port, problem))
 	}
-}
-func (s *session) traffic(port int) func() {
-	if s == nil {
-		return func() {}
-	}
-	add := func(delta int) {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		v := s.state.Ports[port]
-		v.Active += delta
-		s.state.Ports[port] = v
-	}
-	add(1)
-	return func() { add(-1) }
 }
 func (s *session) leaseResult(ok bool) {
 	if s == nil {

@@ -24,6 +24,7 @@ const (
 
 type lane struct {
 	conn   *quic.Conn
+	number int // local slot, assigned before publishing the lane
 	legacy bool
 	rtt    atomic.Int64 // nanoseconds; negative while quarantined
 }
@@ -179,16 +180,16 @@ func answerProbe(s *quic.Stream, kind byte) bool {
 // Never announce the lane count until B has answered on the selected streams.
 // The first ready lane sets a short grace period for its peers. Cancel losers
 // before handing the bundle to the caller, preserving the rotated lane order.
-func openBundle(ctx context.Context, lanes []*lane) bundle {
+func openBundle(ctx context.Context, lanes []*lane) (bundle, []int) {
 	if len(lanes) == 0 {
-		return nil
+		return nil, nil
 	}
 	if len(lanes) == 1 {
 		s, err := lanes[0].conn.OpenStream()
 		if err != nil {
-			return nil
+			return nil, nil
 		}
-		return bundle{s}
+		return bundle{s}, []int{lanes[0].number}
 	}
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
@@ -216,6 +217,7 @@ func openBundle(ctx context.Context, lanes []*lane) bundle {
 		}
 	}
 	b := streams[:0]
+	numbers := make([]int, 0, len(lanes))
 	for i, s := range streams {
 		if s == nil {
 			continue
@@ -225,6 +227,7 @@ func openBundle(ctx context.Context, lanes []*lane) bundle {
 			continue
 		}
 		b = append(b, s)
+		numbers = append(numbers, lanes[i].number)
 	}
-	return b
+	return b, numbers
 }

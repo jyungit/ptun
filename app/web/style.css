@@ -146,6 +146,71 @@ td .state{color:#64748f;display:inline-flex;align-items:center;gap:6px}
 td .state[data-tone=on]{color:#008365}
 td .state[data-tone=error]{color:#b3591e}
 td .state[data-tone=off]{color:#94a2b9}
+.sessions{display:inline-flex;background:#eaf7f2;color:#00775d;font-size:13px;font-weight:500;padding:4px 9px;border-radius:7px}
+.sessions:after{content:'';width:5px;height:5px;transform:rotate(-45deg);border:solid currentColor;border-width:0 1.5px 1.5px 0}
+#connections{width:min(1140px,96vw);padding:22px 0 0}
+#connections h2{padding:0 24px;margin:0 40px 16px 0}
+.flowToolbar,.flowToolbar>div{display:flex;gap:10px;align-items:center;min-width:0}
+.flowToolbar{padding:0 24px 16px;justify-content:space-between;flex-wrap:wrap;color:var(--sub);font-size:13px}
+.flowToolbar strong{font-size:15px;color:var(--ink);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:40vw}
+.flowToolbar .live{font-size:12px;display:flex;align-items:center;gap:6px;margin-right:4px}
+.live:before{content:'';width:6px;height:6px;background:#0ca982;border-radius:50%}
+.flowSort{display:flex;border:1px solid #d4ddef;border-radius:9px;box-shadow:0 1px 2px #19386408;color:#354561;font-weight:500}
+.flowSort svg{width:16px;height:16px;stroke-width:2}
+#connectionSort,#sortDirection{height:34px;font:inherit}
+#connectionSort{justify-content:space-between;border-radius:8px 0 0 8px;padding:0 10px 0 13px;width:106px}
+#connectionSort i{color:#617290}
+#connectionSort[aria-expanded=true] i{transform:rotate(180deg);color:var(--blue)}
+#sortDirection{border-left:1px solid #dbe3f4;border-radius:0 8px 8px 0;padding:0 11px;gap:5px;background:#f4f7ff;color:#3756d4}
+#sortDirection.ascending i{transform:scaleY(-1)}
+#connectionSort:hover,#connectionSort[aria-expanded=true],#sortDirection:hover{background:var(--soft);color:var(--blue)}
+.flowSort button:focus-visible{outline:2px solid #92aeff;outline-offset:1px}
+.flowSort:has(#connectionSort[aria-expanded=true]){border-color:#8ba4fa;box-shadow:0 0 0 3px #4265f015}
+#connectionSort[aria-expanded=true]{outline:none}
+#sort-options{position:fixed;z-index:3;width:178px;max-width:calc(100vw - 16px);overflow:auto;overscroll-behavior:contain;list-style:none;margin:0;padding:5px;background:#fff;border:1px solid var(--line);border-radius:11px;box-shadow:0 8px 24px #19386424}
+#sort-options li{position:relative;display:flex;align-items:center;justify-content:space-between;padding:7px 11px;min-height:35px;border-radius:6px;color:#354561;cursor:pointer;font-weight:400}
+#sort-options .groupStart{margin-top:9px}
+#sort-options .groupStart:before{content:'';position:absolute;top:-5px;left:9px;right:9px;height:1px;background:#e7ecf5}
+#sort-options [aria-selected=false] i{visibility:hidden}
+#sort-options .active{background:#f3f6fd}
+#sort-options [aria-selected=true]{background:var(--soft);color:#3452de;font-weight:600}
+.flowList{overflow:auto;max-height:55vh;overscroll-behavior:contain}
+.flowList :is(td,th){width:auto;padding:10px 12px;font-size:13px;font-variant-numeric:tabular-nums}
+.flowList th{position:sticky;top:0;z-index:1;font-size:12px}
+.flowList td{height:62px;user-select:text;color:var(--ink)}
+.flowList :is(td,th):first-child{padding-left:24px}
+.flowList :is(td,th):last-child{padding-right:24px}
+.flowList tr:hover{background:#f9fbff}
+.flowList small{display:block;font-size:12px;color:var(--sub);margin-top:3px}
+.flowList td:first-child small{max-width:210px;overflow:hidden;text-overflow:ellipsis}
+.flowList td button{margin-left:auto;font-size:13px;color:#bf4040;padding:5px 8px}
+.flowList td button:hover:enabled{color:#b52d2d;background:#fff1f1}
+#connectionHint{margin:0;border-top:1px solid var(--line);padding:14px 24px;font-size:12px}
+#connectionError:not(:empty){margin:0;padding:0 24px 14px}
+#connectionEmpty{text-align:center;padding:38px 0}
+#disconnectInfo{overflow-wrap:anywhere;color:var(--ink)}
+@media(max-width:850px){
+ .flowList thead{display:none}
+ .flowList :is(table,tbody){display:block}
+ .flowList tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:12px 18px;gap:12px 6px;border-top:1px solid var(--line)}
+ .flowList td:nth-child(n){padding:0;height:auto;border:none;font-size:12px}
+ .flowList td:first-child{grid-column:span 2;font-weight:600;font-size:14px}
+ .flowList td:last-child{grid-column:3;grid-row:1}
+ .flowList td:nth-child(2):before{content:'连接时长'}
+ .flowList td:nth-child(3):before{content:'最近活动'}
+ .flowList td:nth-child(4):before{content:'上传'}
+ .flowList td:nth-child(5):before{content:'下载'}
+ .flowList td:nth-child(6):before{content:'QUIC 线路'}
+ .flowList td:before{display:block;font-size:11px;color:var(--sub);margin-bottom:3px}
+ .flowList td:nth-child(6){grid-row:2;grid-column:3;white-space:normal}
+ .flowList td:nth-child(3){white-space:normal}
+ .flowList td:first-child small{max-width:100%;font-weight:400}
+ #connections h2,.flowToolbar,#connectionHint{padding-inline:18px}
+}
+@media(max-width:530px){
+ .flowToolbar .flowOptions{width:100%;justify-content:space-between;gap:4px}
+ .flowOptions .live{margin:0}
+}
 .lanOption{display:flex;align-items:center;justify-content:space-between;margin-top:18px;font-size:13px;font-weight:500;color:#354561;cursor:pointer}
 #allowLAN{appearance:none;display:flex;align-items:center;justify-content:center;flex:none;margin:0;cursor:pointer}
 #allowLAN:focus-visible{outline:3px solid #92aeff;outline-offset:2px}

@@ -12,7 +12,7 @@ function launchToken() {
 const token = launchToken()
 const expired = '管理页已失效，请单击 ptun 托盘图标重新打开。'
 
-export async function request(Action, Config, Revision, signal) {
+export async function request(Action, Config, Revision, signal, { Port, ID } = {}) {
   if (!token) throw new Error(expired)
   let response
   try {
@@ -21,7 +21,7 @@ export async function request(Action, Config, Revision, signal) {
       mode: 'same-origin',
       redirect: 'error',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ Action, Config, Revision }),
+      body: JSON.stringify({ Action, Config, Revision, Port, ID }),
       signal,
     })
   } catch {

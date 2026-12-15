@@ -137,6 +137,11 @@ func TestLaneRecovery(t *testing.T) {
 		t.Fatal("wrong service")
 	}
 	t.Log("first session with two silent lanes", time.Since(start))
+	port := int(netip.MustParseAddrPort(local).Port())
+	details := a.connections(port)
+	if len(details) != 1 || len(details[0].Lanes) != 2 || details[0].Lanes[0] != 3 || details[0].Lanes[1] != 4 {
+		t.Fatalf("expected only the two responding lanes, got %+v", details)
+	}
 	waitState(t, a, func(s status) bool {
 		return s.Paths == 2 && s.Lanes[0].State == "timeout" && s.Lanes[1].State == "timeout"
 	})

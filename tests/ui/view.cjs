@@ -42,6 +42,14 @@ async function main() {
       { Name: '开发环境', Target: 5173 },
       { Name: '文件服务', Target: 8080 },
     ]
+    let polls = 0, disconnected = []
+    const sessions = ['chrome.exe', '', 'msedge.exe', 'git.exe'].map((Process,i) => ({
+      ID:'connection-'+i, Process, PID:Process ? 3341+i : 0,
+      Source:(Process?'127.0.0.1:':'192.168.1.105:')+(51100+i),
+      Established:Date.now()-(i+1)*540000, LastActivity:Date.now()-(i===1?68000:i*200),
+      DurationMS:(i+1)*540000, IdleMS:i===1?68000:0, SetupMS:25+i*7,
+      Lanes:i===1?[2,4]:[1,3,4,2], Upload:124442*(i+1), Download:2401200*(4-i)
+    }))
     const origin = 'http://127.0.0.1:32140'
     await page.route(origin + '/**', async (route) => {
       const req = route.request(),
@@ -50,7 +58,7 @@ async function main() {
       if (url.pathname !== '/api') return route.fulfill({ path: path.join(web, url.pathname) })
       assert.equal(req.headers().authorization, 'Bearer test-only')
       assert.equal(req.headers().origin, origin)
-      const { Action, Config, Revision } = req.postDataJSON()
+      const { Action, Config, Revision, Port, ID } = req.postDataJSON()
       let Data
       switch (Action) {
         case 'load':
@@ -58,6 +66,22 @@ async function main() {
           break
         case 'status':
           Data = state
+          break
+        case 'connections':
+          assert.equal(Port, 15173)
+          assert.equal(Revision,revision)
+          polls++
+          Data = sessions.filter(s => !disconnected.includes(s.ID)).map((s,i) => ({
+            ...s, DurationMS:s.DurationMS+polls*1000,
+            Download:s.Download+(s.PID?polls*(i+1)*1024:0),
+            Upload:s.Upload+(s.PID?polls*512:0)
+          }))
+          break
+        case 'disconnect':
+          assert.equal(Revision,revision)
+          assert.equal(Port,15173)
+          disconnected.push(ID)
+          state.Ports[15173].Active--
           break
         case 'newPair':
           Data = 'BBBB-CCCC-DDDD-EEEE-FFFF-GGGG-HHHH-IIII'
@@ -76,6 +100,7 @@ async function main() {
             if (Action === 'start')
               state = {
                 Running: true,
+                Ports: {15173:{Active:4}},
                 Paths: 4,
                 Lanes: [22, 23, 25, 26].map((RTT, i) => ({ Number: i+1, State: 'healthy', RTT })),
                 Seconds: 12,
@@ -226,6 +251,78 @@ async function main() {
     await page.mouse.move(0, 0)
     await page.waitForTimeout(200)
     await shot('active')
+    assert.equal(polls,0)
+    await page.locator('#rows .sessions:visible').click()
+    await page.waitForSelector('#connectionRows tr:nth-child(4)')
+    const firstRow = page.locator('#connectionRows tr').first()
+    assert.match(await firstRow.innerText(),/git.exe/)
+    assert.match(await id('connectionRows').innerText(),/空闲/)
+    const sort = page.getByRole('combobox', {name: '排序方式'})
+    const sortMenu = id('sort-options')
+    assert.equal(await sort.evaluate(el => el.tagName), 'BUTTON')
+    await sort.click()
+    assert.equal(await sortMenu.getByRole('option').count(), 7)
+    await sort.press('ArrowDown')
+    await sort.press('Escape')
+    assert.ok(await id('connections').isVisible())
+    assert.ok(await sortMenu.isHidden())
+    assert.equal(await sort.innerText(), '连接时长')
+    await sort.click()
+    await sortMenu.getByRole('option', {name:'累计下载'}).click()
+    assert.equal(await sort.innerText(), '累计下载')
+    assert.match(await firstRow.innerText(),/chrome.exe/)
+    await page.waitForFunction(() => document.querySelector('#connectionRows').innerText.includes('512 B/s'))
+    await shot('connections')
+    await sort.click()
+    assert.equal(await sortMenu.getByRole('option', {selected:true}).innerText(), '累计下载')
+    await page.mouse.move(0,0)
+    await shot('sort-menu')
+    const control = await page.locator('.flowSort').boundingBox()
+    const menu = await sortMenu.boundingBox()
+    await page.screenshot({path:path.join(shots,'sort-preview.png'),clip:{
+      x:control.x-16,y:control.y-16,width:control.width+32,height:menu.y+menu.height-control.y+32
+    }})
+    await id('connectionTitle').click()
+    assert.ok(await sortMenu.isHidden())
+    await page.setViewportSize({width:360,height:740})
+    await shot('connections-narrow')
+    await sort.click()
+    await shot('sort-narrow')
+    assert.ok(await sortMenu.evaluate(el => {
+      const r=el.getBoundingClientRect()
+      return r.left>=0 && r.right<=innerWidth && r.bottom<=innerHeight && r.top>=0
+    }))
+    await sort.press('Tab')
+    assert.ok(await sortMenu.isHidden())
+    assert.ok(await id('sortDirection').evaluate(el => el===document.activeElement))
+    assert.ok(await id('connections').evaluate(el => el.scrollWidth <= el.clientWidth && el.querySelector('.flowList').scrollWidth <= el.querySelector('.flowList').clientWidth))
+    await page.setViewportSize({width:650,height:365})
+    await sort.press('ArrowDown')
+    await sort.press('End')
+    assert.ok(await sortMenu.evaluate(el => {
+      const box=el.getBoundingClientRect(), last=el.lastElementChild.getBoundingClientRect()
+      return el.scrollTop>0 && last.bottom<=box.bottom+1 && box.bottom<=innerHeight && box.top>=0
+    }))
+    await sort.press('Enter')
+    assert.equal(await sort.innerText(), '下载速度')
+    await page.setViewportSize({width:1024,height:810})
+    assert.match(await firstRow.innerText(),/git.exe/)
+    await id('sortDirection').click()
+    assert.equal(await id('sortDirection').innerText(), '升序')
+    assert.match(await firstRow.innerText(),/192.168.1.105/)
+    await firstRow.locator('button').click()
+    await page.locator('#disconnect [data-dismiss]').click()
+    assert.deepEqual(disconnected,[])
+    await firstRow.locator('button').click()
+    await id('disconnectOk').click()
+    await page.waitForFunction(() => document.querySelectorAll('#connectionRows tr').length === 3)
+    assert.deepEqual(disconnected,['connection-1'])
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('#connections',{state:'hidden'})
+    const stopped = polls
+    await page.waitForTimeout(1200)
+    assert.equal(polls,stopped)
+    assert.equal(await page.locator('#connectionRows tr').count(),0)
     assert.equal(await page.locator('#laneStats li').count(), 4)
     assert.equal(await id('rtt').innerText(), '24 ms')
     const healthy = state

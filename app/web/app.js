@@ -1,5 +1,6 @@
 import { request } from './api.js';
 import { servicePicker } from './service-picker.js';
+import { connectionDialog } from './connections.js';
 const $=id=>document.getElementById(id);
 const all=s=>Array.from(document.querySelectorAll(s));
 let revision=0, syncError='';
@@ -58,6 +59,7 @@ function clock(seconds){
  return [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(n=>String(n).padStart(2,'0')).join(':');
 }
 const latency=ms=>ms?ms+' ms':'< 1 ms';
+const showConnections=connectionDialog({bytes,clock,latency});
 function renderLanes(list){
  const panel=$('laneStats');
  const labels={healthy:'正常',timeout:'超时',connecting:'连接中',reconnecting:'重连中'};
@@ -86,8 +88,11 @@ function renderRows(locked){
   $('empty').hidden=!!list.length;
   for(const [i,m] of list.entries()){
    const row=body.insertRow();
-   row.innerHTML='<td><span class="label"></span></td><td class="aOnly"><span class="port"></span></td><td class="aOnly"><i></i></td><td><span class="port"></span></td><td><span class="state"></span></td><td></td><td></td>';
+   row.innerHTML='<td><span class="label"></span></td><td class="aOnly"><span class="port"></span></td><td class="aOnly"><i></i></td><td><span class="port"></span></td><td><span class="state"></span><button class="sessions" hidden aria-haspopup="dialog"></button></td><td></td><td></td>';
    const name=m.Name||'TCP '+m.Target;
+   const details=row.querySelector('.sessions');
+   details.title='查看会话详情 · '+name;
+   details.onclick=()=>showConnections(m,b,revision);
    const label=row.querySelector('.label');
    label.textContent=name;label.title=name;
    icon(row.querySelector('i'),'arr');
@@ -127,12 +132,16 @@ function renderRows(locked){
  }
  list.forEach((m,i)=>{
   const badge=$('rows').rows[i].querySelector('.state');
+  const details=$('rows').rows[i].querySelector('.sessions');
   const status=state.Ports?.[local(m)];
+  const active=m.Enabled && state.Running && !state.Stopping && status?.Active;
+  details.hidden=!active;
+  if(active)details.textContent=active+' 个会话';
+  badge.hidden=!!active&&!status.Error;
   let value='待启动',tone='';
   if(!m.Enabled){value='已停用';tone='off'}
   else if(state.Running&&!state.Stopping){
    if(status?.Error){value=status.Error;tone='error'}
-   else if(status?.Active){value=status.Active+' 个会话';tone='on'}
    else if(state.Paths){value=b?'已共享':'监听中';tone='on'}
    else value='等待直连';
   }

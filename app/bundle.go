@@ -75,6 +75,7 @@ func (b bundle) result() (byte, error) {
 
 type group struct {
 	streams bundle
+	lanes   []int
 	count   int
 	target  int
 }
@@ -83,13 +84,13 @@ type groups struct {
 	pending map[[16]byte]*group
 }
 
-func (g *groups) join(s *quic.Stream) (bundle, int) {
+func (g *groups) join(s *quic.Stream, laneNumber int) *group {
 	var h [21]byte
 	s.SetReadDeadline(time.Now().Add(8 * time.Second))
 	_, err := io.ReadFull(s, h[:1])
 	if err == nil && (h[0] == heartbeat || h[0] == prepare) {
 		if !answerProbe(s, h[0]) {
-			return nil, 0
+			return nil
 		}
 		_, err = io.ReadFull(s, h[:1])
 	}
@@ -100,14 +101,14 @@ func (g *groups) join(s *quic.Stream) (bundle, int) {
 	target := int(be.Uint16(h[19:]))
 	if err != nil || h[0] != 0xfb || h[17] == 0 || h[17] > maxLanes || h[18] >= h[17] || target == 0 {
 		bundle{s}.abort()
-		return nil, 0
+		return nil
 	}
 	id := [16]byte(h[1:17])
 	g.Lock()
 	defer g.Unlock()
 	entry := g.pending[id]
 	if entry == nil {
-		entry = &group{streams: make(bundle, int(h[17])), target: target}
+		entry = &group{streams: make(bundle, int(h[17])), lanes: make([]int, int(h[17])), target: target}
 		g.pending[id] = entry
 		time.AfterFunc(8*time.Second, func() {
 			g.Lock()
@@ -120,15 +121,16 @@ func (g *groups) join(s *quic.Stream) (bundle, int) {
 	}
 	if entry.target != target || len(entry.streams) != int(h[17]) || entry.streams[h[18]] != nil {
 		bundle{s}.abort()
-		return nil, 0
+		return nil
 	}
 	entry.streams[h[18]] = s
+	entry.lanes[h[18]] = laneNumber
 	entry.count++
 	if entry.count != len(entry.streams) {
-		return nil, 0
+		return nil
 	}
 	delete(g.pending, id)
-	return entry.streams, target
+	return entry
 }
 
 func (b bundle) send(src io.Reader) error {
@@ -260,7 +262,7 @@ func (b bundle) receive(dst io.Writer) error {
 	return nil
 }
 
-func (b bundle) forward(tcp *net.TCPConn, server bool) {
+func (b bundle) forward(tcp *net.TCPConn, data io.ReadWriter, server bool) {
 	defer tcp.Close()
 	abort := func() { b.abort(); tcp.Close() }
 	done := make(chan struct{})
@@ -268,9 +270,9 @@ func (b bundle) forward(tcp *net.TCPConn, server bool) {
 		defer close(done)
 		var err error
 		if server {
-			err = b.send(tcp)
+			err = b.send(data)
 		} else {
-			_, err = io.Copy(b[0], tcp)
+			_, err = io.Copy(b[0], data)
 			if err == nil {
 				err = b[0].Close()
 			}
@@ -281,9 +283,9 @@ func (b bundle) forward(tcp *net.TCPConn, server bool) {
 	}()
 	var err error
 	if server {
-		_, err = io.Copy(tcp, b[0])
+		_, err = io.Copy(data, b[0])
 	} else {
-		err = b.receive(tcp)
+		err = b.receive(data)
 	}
 	if err != nil {
 		abort()

@@ -33,6 +33,7 @@
  <symbol id="i-tray" viewBox="0 0 24 24"><path d="M3 14v4q0 2 2 2h14q2 0 2-2v-4M12 3v12M7 10l5 5 5-5"/></symbol>
  <symbol id="i-lanes" viewBox="0 0 24 24"><path d="M4 19v-3m5 3v-7m5 7V8m5 11V4" stroke-width="2.5"/></symbol>
  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+ <symbol id="i-sort" viewBox="0 0 24 24"><path d="M6 4v16m-4-4 4 4 4-4M12 5h10m-10 5h7m-7 5h4"/></symbol>
  <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6" stroke-width="2.2"/></symbol>
 </svg>
 <header><nav>
@@ -89,6 +90,49 @@
  </section>
  <footer><span id="trayNote">关闭标签页后继续运行，单击托盘图标可重新打开</span><div class="spacer"></div><span id="saved"></span><button class="secondary" id="save"><i data-icon="save"></i>保存配置</button></footer>
 </main>
+<dialog id="connections" aria-labelledby="connectionTitle">
+ <h2 id="connectionTitle"><i data-icon="lanes"></i>会话详情 <span id="connectionCount" class="count"></span></h2>
+ <div class="flowToolbar">
+  <div><strong id="connectionName"></strong><span id="connectionPorts"></span></div>
+  <div class="flowOptions">
+   <span class="live">每秒刷新</span>
+   <div class="flowSort" role="group" aria-label="会话排序">
+    <button id="connectionSort" type="button" role="combobox" aria-label="排序方式" aria-expanded="false" aria-controls="sort-options">
+     <span>连接时长</span>
+     <i data-icon="chevron" aria-hidden="true"></i>
+    </button>
+    <button id="sortDirection" type="button" title="切换为升序" aria-label="当前降序，切换为升序">
+     <i data-icon="sort" aria-hidden="true"></i><span>降序</span>
+    </button>
+    <ul id="sort-options" role="listbox" aria-label="排序方式" hidden>
+     <li role="option" data-key="DurationMS" aria-selected="true">连接时长<i data-icon="check"></i></li>
+     <li role="option" data-key="SetupMS" aria-selected="false">建立耗时<i data-icon="check"></i></li>
+     <li role="option" data-key="IdleMS" aria-selected="false">空闲时长<i data-icon="check"></i></li>
+     <li role="option" data-key="Upload" aria-selected="false" class="groupStart">累计上传<i data-icon="check"></i></li>
+     <li role="option" data-key="Download" aria-selected="false">累计下载<i data-icon="check"></i></li>
+     <li role="option" data-key="UpRate" aria-selected="false" class="groupStart">上传速度<i data-icon="check"></i></li>
+     <li role="option" data-key="DownRate" aria-selected="false">下载速度<i data-icon="check"></i></li>
+    </ul>
+   </div>
+  </div>
+ </div>
+ <p id="connectionError" class="validation" role="alert"></p>
+ <div class="flowList">
+  <table aria-label="当前 TCP 会话">
+   <thead><tr><th id="connectionSource">来源与进程</th><th>连接时长</th><th>最近活动</th><th>上传</th><th>下载</th><th>QUIC 线路</th><th>操作</th></tr></thead>
+   <tbody id="connectionRows"></tbody>
+  </table>
+  <p id="connectionEmpty" role="status"></p>
+ </div>
+ <p class="hint" id="connectionHint"></p>
+</dialog>
+<dialog id="disconnect" aria-labelledby="disconnectTitle">
+ <h2 id="disconnectTitle">断开这条会话？</h2>
+ <p id="disconnectInfo"></p>
+ <p class="hint">会话中的传输将中断。其他会话和端口映射会继续运行。</p>
+ <p class="validation" id="disconnectError" role="alert"></p>
+ <div class="actions"><button class="secondary" data-dismiss autofocus>取消</button><button id="disconnectOk" class="primary danger">断开会话</button></div>
+</dialog>
 <dialog id="logs"><h2><i data-icon="log"></i>运行日志</h2><pre id="logText"></pre><p class="hint">仅显示本次运行的最近 80 条记录。</p></dialog>
 <dialog id="help"><h2><i data-icon="help"></i>使用帮助 · ptun v__PTUN_VERSION__</h2>
  <h3>1　设置服务器</h3><p>在两台电脑的「设置」中输入相同的 FRP 服务器、端口和 Token。ptun 会自动启动同目录的 frpc.exe。</p>

@@ -165,15 +165,17 @@ func serve(ctx context.Context, tc *tls.Config, opts settings, store *endpointSt
 					return
 				}
 				wg.Go(func() {
-					b, port := g.join(s)
-					if b == nil {
+					group := g.join(s, index+1)
+					if group == nil {
 						return
 					}
+					b, port := group.streams, group.target
 					if !allowed[port] {
 						_ = b.reply(serviceDenied)
 						return
 					}
 					target := loopback(port)
+					started := time.Now()
 					d := net.Dialer{Timeout: 5 * time.Second}
 					tcp, err := d.DialContext(lifetime, "tcp4", target)
 					if err != nil {
@@ -188,9 +190,8 @@ func serve(ctx context.Context, tc *tls.Config, opts settings, store *endpointSt
 						b.abort()
 						return
 					}
-					defer sess.traffic(port)()
 					defer context.AfterFunc(lifetime, func() { tcp.Close() })()
-					b.forward(tcp.(*net.TCPConn), true)
+					sess.forward(tcp.(*net.TCPConn), true, b, group.lanes, started)
 				})
 			}
 		})
@@ -301,10 +302,11 @@ func client(ctx context.Context, tc *tls.Config, opts settings, sess *session) e
 					cancel(err)
 					return
 				}
+				started := time.Now()
 				wg.Go(func() {
 					defer tcp.Close()
 					defer context.AfterFunc(ctx, func() { tcp.Close() })()
-					b := openBundle(ctx, pool.available(int(next.Add(1))))
+					b, numbers := openBundle(ctx, pool.available(int(next.Add(1))))
 					if len(b) == 0 || b.announce(m.Target) != nil {
 						b.abort()
 						return
@@ -317,8 +319,7 @@ func client(ctx context.Context, tc *tls.Config, opts settings, sess *session) e
 						b.abort()
 						return
 					}
-					defer sess.traffic(m.Local)()
-					b.forward(tcp, false)
+					sess.forward(tcp, false, b, numbers, started)
 				})
 			}
 		})

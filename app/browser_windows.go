@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-//go:embed web/app.js web/service-picker.js web/api.js web/style.css web/logo.svg
+//go:embed web/app.js web/service-picker.js web/connections.js web/api.js web/style.css web/logo.svg
 var frontend embed.FS
 
 //go:embed web/index.html
@@ -64,6 +64,8 @@ type uiRequest struct {
 	Action   string
 	Config   settings
 	Revision uint64
+	Port     int
+	ID       string
 }
 
 type uiResponse struct {
@@ -75,6 +77,22 @@ type uiResponse struct {
 
 func (a *application) execute(req uiRequest) (uiResponse, error) {
 	a.mu.Lock()
+	if req.Action == "connections" || req.Action == "disconnect" {
+		s, rev := a.current, a.revision
+		a.mu.Unlock()
+		if s == nil || rev != req.Revision {
+			return uiResponse{}, errors.New("隧道已更改，请重新打开会话详情。")
+		}
+		if req.Port < 1 || req.Port > 65535 {
+			return uiResponse{}, errors.New("端口无效。")
+		}
+		result := uiResponse{Revision: rev, Version: version}
+		if req.Action == "disconnect" {
+			return result, s.disconnect(req.Port, req.ID)
+		}
+		result.Data = s.connections(req.Port)
+		return result, nil
+	}
 	defer a.mu.Unlock()
 	mutating := req.Action == "save" || req.Action == "start" || req.Action == "map" || req.Action == "stop"
 	if mutating && req.Revision != a.revision {
