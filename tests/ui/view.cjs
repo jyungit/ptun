@@ -77,6 +77,7 @@ async function main() {
               state = {
                 Running: true,
                 Paths: 4,
+                Lanes: [22, 23, 25, 26].map((RTT, i) => ({ Number: i+1, State: 'healthy', RTT })),
                 Seconds: 12,
                 RTT: 24,
                 Received: 524280,
@@ -225,6 +226,31 @@ async function main() {
     await page.mouse.move(0, 0)
     await page.waitForTimeout(200)
     await shot('active')
+    assert.equal(await page.locator('#laneStats li').count(), 4)
+    assert.equal(await id('rtt').innerText(), '24 ms')
+    const healthy = state
+    state = { ...healthy, Paths: 2, RTT: 11, Lanes: [
+      { Number: 1, State: 'healthy', RTT: 22 },
+      { Number: 2, State: 'timeout', RTT: 1736477 },
+      { Number: 3, State: 'reconnecting' },
+      { Number: 4, State: 'healthy', RTT: 0 },
+    ] }
+    await page.waitForSelector('#laneStats [data-state=timeout]')
+    assert.equal(await id('paths').innerText(), '2 / 4 路')
+    assert.equal(await id('rtt').innerText(), '11 ms')
+    assert.deepEqual(await page.locator('#laneStats b').allTextContents(), ['22 ms', '—', '—', '< 1 ms'])
+    assert.deepEqual(await page.locator('#laneStats .state').allTextContents(), ['正常', '超时', '重连中', '正常'])
+    await shot('lanes')
+    await page.setViewportSize({ width: 360, height: 740 })
+    await shot('lanes-narrow')
+    assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth))
+    state = { ...healthy, Paths: 0, RTT: 0, Lanes: healthy.Lanes.map(l => ({...l, State:'timeout'})) }
+    await page.waitForFunction(() => document.querySelector('#paths').textContent === '0 / 4 路')
+    assert.equal(await id('rtt').innerText(), '—')
+    assert.equal(await id('title').innerText(), '正在恢复直连')
+    state = healthy
+    await page.waitForFunction(() => document.querySelectorAll('#laneStats [data-state=healthy]').length === 4)
+    await page.setViewportSize({ width: 1024, height: 810 })
     await page.reload()
     await page.waitForSelector('#toggle.stop')
     assert.equal(await page.locator('#rows tr').count(), 3)

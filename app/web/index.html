@@ -54,7 +54,8 @@
   <!--NETWORK-->
  </section>
  <div class="stats" id="stats" hidden>
-  <span>直连时长 <b id="duration"></b></span><span>延迟 <b id="rtt"></b></span><span>已接收 <b id="rx"></b></span><span>已发送 <b id="tx"></b></span><span>QUIC 连接 <b id="paths"></b></span>
+  <span>直连时长 <b id="duration"></b></span><span>平均延迟 <b id="rtt"></b></span><span>已接收 <b id="rx"></b></span><span>已发送 <b id="tx"></b></span><span>健康连接 <b id="paths"></b></span>
+  <ul id="laneStats" aria-label="各路 QUIC 连接状态"></ul>
  </div>
  <div class="notice" id="issue" role="alert" hidden></div>
  <section class="card connection">

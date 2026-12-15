@@ -153,10 +153,12 @@ func serve(ctx context.Context, tc *tls.Config, opts settings, store *endpointSt
 			return err
 		}
 		log.Printf("authenticated A %s", c.RemoteAddr())
-		sess.track(c)
+		path := newLane(c)
+		index := sess.track(path, -1)
+		wg.Go(func() { path.monitor(lifetime, true) })
 		wg.Go(func() {
 			defer c.CloseWithError(0, "shutdown")
-			defer sess.untrack(c)
+			defer sess.untrack(index)
 			for {
 				s, err := c.AcceptStream(lifetime)
 				if err != nil {
@@ -243,11 +245,19 @@ func client(ctx context.Context, tc *tls.Config, opts settings, sess *session) e
 		}
 		listeners = append(listeners, l)
 	}
-	slots := make([]atomic.Pointer[quic.Conn], opts.Lanes)
+	pool := sess
+	if pool == nil {
+		pool = makeSession()
+	}
+	pool.mu.Lock()
+	pool.lanes = make([]laneSlot, opts.Lanes)
+	for i := range pool.lanes {
+		pool.lanes[i].waiting = "connecting"
+	}
+	pool.mu.Unlock()
 	var next atomic.Uint32
-	for i := range slots {
+	for i := range opts.Lanes {
 		wg.Go(func() {
-			current := &slots[i]
 			for ctx.Err() == nil {
 				var conn *quic.Conn
 				var err error
@@ -267,19 +277,19 @@ func client(ctx context.Context, tc *tls.Config, opts settings, sess *session) e
 					}
 					continue
 				}
-				current.Store(conn)
-				sess.track(conn)
-				log.Printf("DIRECT %s -> %s (QUIC, TLS 1.3)", conn.LocalAddr(), conn.RemoteAddr())
-				select {
-				case <-ctx.Done():
-					conn.CloseWithError(0, "shutdown")
-					sess.untrack(conn)
-					return
-				case <-conn.Context().Done():
-					current.Store(nil)
-					sess.untrack(conn)
-					log.Printf("connection lost: %v", context.Cause(conn.Context()))
+				path := newLane(conn)
+				pool.track(path, i)
+				if !path.legacy {
+					wg.Go(func() { answerHeartbeats(ctx, conn) })
 				}
+				log.Printf("DIRECT %s -> %s (QUIC, TLS 1.3)", conn.LocalAddr(), conn.RemoteAddr())
+				path.monitor(ctx, false)
+				pool.untrack(i)
+				if ctx.Err() != nil {
+					conn.CloseWithError(0, "shutdown")
+					return
+				}
+				log.Printf("connection lost: %v", context.Cause(conn.Context()))
 			}
 		})
 	}
@@ -294,19 +304,7 @@ func client(ctx context.Context, tc *tls.Config, opts settings, sess *session) e
 				wg.Go(func() {
 					defer tcp.Close()
 					defer context.AfterFunc(ctx, func() { tcp.Close() })()
-					var b bundle
-					start := int(next.Add(1) % uint32(len(slots)))
-					deadline, stop := context.WithTimeout(ctx, 5*time.Second)
-					for j := range slots {
-						c := slots[(start+j)%len(slots)].Load()
-						if c == nil {
-							continue
-						}
-						if stream, err := c.OpenStreamSync(deadline); err == nil {
-							b = append(b, stream)
-						}
-					}
-					stop()
+					b := openBundle(ctx, pool.available(int(next.Add(1))))
 					if len(b) == 0 || b.announce(m.Target) != nil {
 						b.abort()
 						return

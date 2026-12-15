@@ -41,11 +41,9 @@ func (b bundle) announce(target int) error {
 	be.PutUint16(header[19:], uint16(target))
 	for i, s := range b {
 		header[18] = byte(i)
-		s.SetWriteDeadline(time.Now().Add(5 * time.Second))
-		if _, err := s.Write(header[:]); err != nil {
+		if err := s.TryWriteAll(header[:]); err != nil {
 			return err
 		}
-		s.SetWriteDeadline(time.Time{})
 		if i != 0 {
 			s.Close()
 		}
@@ -88,7 +86,16 @@ type groups struct {
 func (g *groups) join(s *quic.Stream) (bundle, int) {
 	var h [21]byte
 	s.SetReadDeadline(time.Now().Add(8 * time.Second))
-	_, err := io.ReadFull(s, h[:])
+	_, err := io.ReadFull(s, h[:1])
+	if err == nil && (h[0] == heartbeat || h[0] == prepare) {
+		if !answerProbe(s, h[0]) {
+			return nil, 0
+		}
+		_, err = io.ReadFull(s, h[:1])
+	}
+	if err == nil {
+		_, err = io.ReadFull(s, h[1:])
+	}
 	s.SetReadDeadline(time.Time{})
 	target := int(be.Uint16(h[19:]))
 	if err != nil || h[0] != 0xfb || h[17] == 0 || h[17] > maxLanes || h[18] >= h[17] || target == 0 {

@@ -106,7 +106,7 @@ func tlsSettings(server bool) (*tls.Config, error) {
 	}
 	pool := x509.NewCertPool()
 	pool.AddCert(crt)
-	cfg := &tls.Config{MinVersion: tls.VersionTLS13, NextProtos: []string{"fast-proxy/2"}, Certificates: []tls.Certificate{{Certificate: [][]byte{id.Public}, PrivateKey: ed25519.PrivateKey(key)}}}
+	cfg := &tls.Config{MinVersion: tls.VersionTLS13, NextProtos: []string{"fast-proxy/3", "fast-proxy/2"}, Certificates: []tls.Certificate{{Certificate: [][]byte{id.Public}, PrivateKey: ed25519.PrivateKey(key)}}}
 	if server {
 		cfg.ClientAuth = tls.RequireAndVerifyClientCert
 		cfg.ClientCAs = pool

@@ -43,6 +43,13 @@ h1{font-size:28px;letter-spacing:.4px;line-height:1.4;gap:14px}
 #toggle.stop:hover{color:#d04242;border-color:#ffc9c9;background:#fffafa}
 .stats{flex-wrap:wrap;background:white;border:1px solid var(--line);border-radius:12px;justify-content:space-evenly;gap:12px;margin-top:14px;padding:12px 10px;color:var(--sub);font-size:13px}
 .stats b{color:var(--ink);margin-left:4px;font-weight:600;font-variant-numeric:tabular-nums}
+#laneStats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));flex:0 0 100%;gap:10px;margin:0;padding:10px 0 0;border-top:1px solid var(--line);list-style:none}
+#laneStats li{display:flex;align-items:center;justify-content:center;gap:12px;border-radius:8px;padding:7px;background:#f5f7fb}
+#laneStats b{margin:0;min-width:52px;text-align:center}
+#laneStats .state{display:inline-flex;align-items:center;gap:6px;color:#3758c9}
+#laneStats [data-state=healthy] .state{color:#007b60}
+#laneStats [data-state=timeout]{background:#fff5e9}
+#laneStats [data-state=timeout] .state{color:#af5014}
 .notice{background:#fff7eb;border:1px solid #f7dfb4;color:#995606;margin-top:16px;padding:12px 16px;border-radius:10px;overflow-wrap:anywhere;user-select:text}
 .card{padding:22px 24px 23px;background:white;border:1px solid #e0e6f0;box-shadow:0 3px 6px #253e7005,0 1px 1px #253e7003;border-radius:16px;min-width:0}
 .cardHead,.field label{justify-content:space-between}

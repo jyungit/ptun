@@ -57,6 +57,25 @@ function bytes(n){
 function clock(seconds){
  return [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(n=>String(n).padStart(2,'0')).join(':');
 }
+const latency=ms=>ms?ms+' ms':'< 1 ms';
+function renderLanes(list){
+ const panel=$('laneStats');
+ const labels={healthy:'正常',timeout:'超时',connecting:'连接中',reconnecting:'重连中'};
+ panel.hidden=!list.length;
+ while(panel.childElementCount>list.length)panel.lastElementChild.remove();
+ list.forEach(({Number,State,RTT},i)=>{
+  let row=panel.children[i];
+  if(!row){
+   row=document.createElement('li');
+   row.innerHTML='<span></span><b></b><span class="state"></span>';
+   panel.append(row);
+  }
+  row.dataset.state=State;
+  row.children[0].textContent='第 '+Number+' 路';
+  row.children[1].textContent=State==='healthy'?latency(RTT):'—';
+  row.children[2].textContent=labels[State]||'未知';
+ });
+}
 function renderRows(locked){
  const list=rules(), b=server();
  const key=JSON.stringify([b,list,locked]);
@@ -164,6 +183,8 @@ function render(){
    if(frpProblem) issue=frpProblem+' 当前直连仍可用。';
   }else if(frpProblem){
    title='地址通道异常';desc=frpProblem;phase='problem';
+  }else if(state.Lanes?.some(l=>l.State==='timeout'||l.State==='reconnecting')){
+   title='正在恢复直连';desc=b?'等待访问端重新连接。':'暂无健康连接，正在自动重试。';
   }else if(state.Exchanged){
    title='正在直连';desc='地址已交换。若长时间未连接，请检查 B 端的 UDP 放行规则。';
   }else if(state.FRP!=='ready'){
@@ -183,10 +204,12 @@ function render(){
  $('toggle').classList.toggle('stop',running);
  $('toggle').querySelector('span').textContent=running?(b?'停止共享':'停止连接'):(b?'开始共享':'开始连接');
  icon($('toggle').querySelector('i'),running?'stop':'play');
- $('stats').hidden=!direct;
- if(direct){
-  text('duration',clock(state.Seconds));text('rx',bytes(state.Received));text('tx',bytes(state.Sent));
-  text('paths',b?state.Paths+' 路':state.Paths+' / '+config.Lanes+' 路');text('rtt',state.RTT?state.RTT+' ms':'< 1 ms');
+ const list=state.Lanes||[];
+ $('stats').hidden=!running||(!direct&&!list.length);
+ if(!$('stats').hidden){
+  text('duration',direct?clock(state.Seconds):'—');text('rx',bytes(state.Received));text('tx',bytes(state.Sent));
+  text('paths',state.Paths+' / '+(b?list.length:config.Lanes)+' 路');text('rtt',direct?latency(state.RTT):'—');
+  renderLanes(list);
  }
  const logs=(state.Events||[]).join('\n')||'暂无运行记录。启动后会在这里显示连接进度。';
  if($('logText').textContent!==logs){

@@ -267,7 +267,7 @@ func (key pairKey) tlsConfig(server bool) (*tls.Config, error) {
 	}
 	pool := x509.NewCertPool()
 	pool.AddCert(peer.Leaf)
-	c := &tls.Config{MinVersion: tls.VersionTLS13, NextProtos: []string{"ptun/2"}, Certificates: []tls.Certificate{own}}
+	c := &tls.Config{MinVersion: tls.VersionTLS13, NextProtos: []string{"ptun/3", "ptun/2"}, Certificates: []tls.Certificate{own}}
 	if server {
 		c.ClientCAs = pool
 		c.ClientAuth = tls.RequireAndVerifyClientCert

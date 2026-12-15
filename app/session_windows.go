@@ -26,6 +26,7 @@ type status struct {
 	Ports                                map[int]portStatus
 	FRP, Error                           string
 	Paths, RTT                           int
+	Lanes                                []laneStatus
 	Received, Sent                       uint64
 	Seconds                              int
 	Events                               []string
@@ -34,10 +35,19 @@ type portStatus struct {
 	Active int
 	Error  string
 }
+type laneStatus struct {
+	Number int
+	State  string
+	RTT    int
+}
+type laneSlot struct {
+	active  *lane
+	waiting string // empty for unoccupied server slots
+}
 type session struct {
 	mu                               sync.Mutex
 	state                            status
-	conns                            map[*quic.Conn]struct{}
+	lanes                            []laneSlot
 	first                            chan struct{}
 	endpoint                         netip.AddrPort
 	lastExchange, lastMapping, since time.Time
@@ -52,7 +62,7 @@ type session struct {
 }
 
 func makeSession() *session {
-	return &session{state: status{Ports: make(map[int]portStatus)}, first: make(chan struct{}), done: make(chan struct{}), conns: make(map[*quic.Conn]struct{})}
+	return &session{state: status{Ports: make(map[int]portStatus)}, first: make(chan struct{}), done: make(chan struct{})}
 }
 func (s *session) event(text string) {
 	items := append(s.state.Events, time.Now().Format("15:04:05")+"  "+text)
@@ -70,44 +80,90 @@ func (s *session) snapshot() status {
 	v.Mapped = v.Running && time.Since(s.lastMapping) < 45*time.Second
 	v.Exchanged = v.Running && time.Since(s.lastExchange) < 45*time.Second
 	var sum time.Duration
-	for conn := range s.conns {
-		stats := conn.ConnectionStats()
+	for i, slot := range s.lanes {
+		l := slot.active
+		if l == nil {
+			if slot.waiting != "" && v.Running {
+				v.Lanes = append(v.Lanes, laneStatus{Number: i + 1, State: slot.waiting})
+			}
+			continue
+		}
+		stats := l.conn.ConnectionStats()
 		v.Received += stats.BytesReceived
 		v.Sent += stats.BytesSent
-		sum += stats.SmoothedRTT
+		row := laneStatus{Number: i + 1, State: "timeout"}
+		if rtt, ok := l.latency(); ok {
+			row.State = "healthy"
+			row.RTT = int(rtt.Round(time.Millisecond).Milliseconds())
+			sum += rtt
+			v.Paths++
+		}
+		v.Lanes = append(v.Lanes, row)
 	}
-	v.Paths = len(s.conns)
 	if v.Paths > 0 {
 		v.RTT = int((sum / time.Duration(v.Paths)).Round(time.Millisecond).Milliseconds())
 		v.Seconds = int(time.Since(s.since).Seconds())
 	}
 	return v
 }
-func (s *session) track(c *quic.Conn) {
+func (s *session) track(l *lane, index int) int {
 	if s == nil {
-		return
+		return index
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.conns) == 0 {
+	if index < 0 {
+		// B accepts connections independently of A's configured lane count.
+		index = 0
+		for index < len(s.lanes) && s.lanes[index].active != nil {
+			index++
+		}
+		if index == len(s.lanes) {
+			s.lanes = append(s.lanes, laneSlot{})
+		}
+	}
+	if s.since.IsZero() {
 		s.since = time.Now()
 		s.event("QUIC 直连已建立，双向身份验证通过")
 	}
-	s.conns[c] = struct{}{}
+	s.lanes[index].active = l
+	return index
 }
-func (s *session) untrack(c *quic.Conn) {
+func (s *session) untrack(index int) {
 	if s == nil {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st := c.ConnectionStats()
+	slot := &s.lanes[index]
+	st := slot.active.conn.ConnectionStats()
 	s.state.Received += st.BytesReceived
 	s.state.Sent += st.BytesSent
-	delete(s.conns, c)
-	if len(s.conns) == 0 && !s.state.Stopping {
+	slot.active = nil
+	if slot.waiting != "" {
+		slot.waiting = "reconnecting"
+	}
+	for _, other := range s.lanes {
+		if other.active != nil {
+			return
+		}
+	}
+	s.since = time.Time{}
+	if !s.state.Stopping {
 		s.event("直连中断，等待重新连接")
 	}
+}
+func (s *session) available(start int) []*lane {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	lanes := make([]*lane, 0, len(s.lanes))
+	for j := range s.lanes {
+		l := s.lanes[(start+j)%len(s.lanes)].active
+		if _, ok := l.latency(); ok {
+			lanes = append(lanes, l)
+		}
+	}
+	return lanes
 }
 func (s *session) serviceResult(port int, code byte) {
 	if s == nil {
