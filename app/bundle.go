@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"io"
@@ -84,10 +85,14 @@ type groups struct {
 	pending map[[16]byte]*group
 }
 
-func (g *groups) join(s *quic.Stream, laneNumber int) *group {
+func (g *groups) join(ctx context.Context, s *quic.Stream, path *lane) *group {
 	var h [21]byte
 	s.SetReadDeadline(time.Now().Add(8 * time.Second))
 	_, err := io.ReadFull(s, h[:1])
+	if err == nil && h[0] == speedStream {
+		path.serveSpeed(ctx, s)
+		return nil
+	}
 	if err == nil && (h[0] == heartbeat || h[0] == prepare) {
 		if !answerProbe(s, h[0]) {
 			return nil
@@ -124,7 +129,7 @@ func (g *groups) join(s *quic.Stream, laneNumber int) *group {
 		return nil
 	}
 	entry.streams[h[18]] = s
-	entry.lanes[h[18]] = laneNumber
+	entry.lanes[h[18]] = path.number
 	entry.count++
 	if entry.count != len(entry.streams) {
 		return nil

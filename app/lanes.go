@@ -23,10 +23,11 @@ const (
 )
 
 type lane struct {
-	conn   *quic.Conn
-	number int // local slot, assigned before publishing the lane
-	legacy bool
-	rtt    atomic.Int64 // nanoseconds; negative while quarantined
+	conn    *quic.Conn
+	number  int // local slot, assigned before publishing the lane
+	testing atomic.Bool
+	legacy  bool
+	rtt     atomic.Int64 // nanoseconds; negative while quarantined
 }
 
 func newLane(c *quic.Conn) *lane {

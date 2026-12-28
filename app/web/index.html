@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-os="__PTUN_OS__">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -50,12 +50,16 @@
   <div class="heroText">
    <h1><span id="dot"></span><span id="title">未连接</span></h1>
    <p id="desc" role="status">正在读取本机配置…</p>
-   <button class="primary" id="toggle" disabled><i data-icon="play"></i><span>开始连接</span></button>
+   <div class="heroActions">
+    <button class="primary" id="toggle" disabled><i data-icon="play"></i><span>开始连接</span></button>
+    <button class="secondary" id="openFirewall" aria-haspopup="dialog" hidden><i data-icon="lock"></i>检查防火墙</button>
+   </div>
   </div>
   <!--NETWORK-->
  </section>
  <div class="stats" id="stats" hidden>
   <span>直连时长 <b id="duration"></b></span><span>平均延迟 <b id="rtt"></b></span><span>已接收 <b id="rx"></b></span><span>已发送 <b id="tx"></b></span><span>健康连接 <b id="paths"></b></span>
+  <button class="text" id="openSpeed" data-open="speed" hidden><i data-icon="lanes"></i><span>直连测速</span></button>
   <ul id="laneStats" aria-label="各路 QUIC 连接状态"></ul>
  </div>
  <div class="notice" id="issue" role="alert" hidden></div>
@@ -90,6 +94,39 @@
  </section>
  <footer><span id="trayNote">关闭标签页后继续运行，单击托盘图标可重新打开</span><div class="spacer"></div><span id="saved"></span><button class="secondary" id="save"><i data-icon="save"></i>保存配置</button></footer>
 </main>
+<dialog id="firewall" aria-labelledby="firewallTitle">
+ <h2 id="firewallTitle"><i data-icon="lock"></i>检查 Windows 防火墙</h2>
+ <div role="status">
+  <strong id="firewallResult"></strong>
+  <p id="firewallHint"></p>
+ </div>
+ <dl id="firewallScope" hidden>
+  <dt>默认网络</dt><dd id="firewallNetwork"></dd>
+  <dt>入站端口</dt><dd id="firewallPort"></dd>
+  <dt>程序</dt><dd id="firewallProgram"></dd>
+ </dl>
+ <p id="firewallNotice" class="hint" hidden></p>
+ <p id="firewallError" class="validation" role="alert"></p>
+ <div class="actions">
+  <button class="text" id="firewallRetry">重新检查</button>
+  <div class="spacer"></div>
+  <button class="secondary" data-dismiss>关闭</button>
+  <button class="primary" id="firewallAllow" hidden>允许此端口</button>
+ </div>
+</dialog>
+<dialog id="speed" aria-labelledby="speedTitle">
+ <h2 id="speedTitle"><i data-icon="lanes"></i>直连测速</h2>
+ <div class="speedOptions"><label for="speedCount">测试线路</label><select id="speedCount"></select></div>
+ <div class="rates">
+  <div>下载 · B → A<strong id="downRate">—</strong> Mbps <small id="downBytes">— MB/s</small></div>
+  <div>上传 · A → B<strong id="upRate">—</strong> Mbps <small id="upBytes">— MB/s</small></div>
+ </div>
+ <progress id="speedProgress" max="100" value="0" aria-label="测速进度"></progress>
+ <p id="speedStatus" role="status"></p>
+ <div id="speedRows"></div>
+ <p class="hint">下载和上传各约 5 秒，按接收端收到的数据计算平均速度。测速会消耗流量，可能影响正在使用的服务。</p>
+ <div class="actions"><button class="secondary" data-dismiss>关闭</button><button class="primary" id="speedRun">开始测速</button></div>
+</dialog>
 <dialog id="connections" aria-labelledby="connectionTitle">
  <h2 id="connectionTitle"><i data-icon="lanes"></i>会话详情 <span id="connectionCount" class="count"></span></h2>
  <div class="flowToolbar">
@@ -135,10 +172,11 @@
 </dialog>
 <dialog id="logs"><h2><i data-icon="log"></i>运行日志</h2><pre id="logText"></pre><p class="hint">仅显示本次运行的最近 80 条记录。</p></dialog>
 <dialog id="help"><h2><i data-icon="help"></i>使用帮助 · ptun v__PTUN_VERSION__</h2>
- <h3>1　设置服务器</h3><p>在两台电脑的「设置」中输入相同的 FRP 服务器、端口和 Token。ptun 会自动启动同目录的 frpc.exe。</p>
+ <h3>1　设置服务器</h3><p>在两台电脑的「设置」中输入相同的 FRP 服务器、端口和 Token。ptun 会自动启动同目录的 frpc 客户端。</p>
  <h3>2　在 B 端共享服务</h3><p>选择「B 共享端」，添加本机已有服务的 TCP 端口，例如 5173。将配对码私下交给 A，放行 B 端的 UDP 直连端口，点「开始共享」。</p>
  <h3>3　在 A 端选择服务</h3><p>粘贴配对码，点击「添加映射端口」。弹窗会获取 B 端已启用的服务。选择服务后确认本地端口，也可直接手动填写。连接前后都可添加映射。</p>
- <h3>4　后台运行</h3><p>关闭标签页后隧道继续运行。单击托盘图标或再次运行 ptun.exe 可重新打开管理页，右键托盘图标可完全退出。编辑已有映射前请先停止隧道。</p>
+ <h3>4　直连测速</h3><p>两端都可留空端口列表。直连后，在 A 端点击「直连测速」，选择线路数并开始测试。</p>
+ <h3>5　后台运行</h3><p id="backgroundHelp">关闭标签页后隧道继续运行。单击托盘图标或再次运行 ptun.exe 可重新打开管理页，右键托盘图标可完全退出。编辑已有映射前请先停止隧道。</p>
  <p class="info">仅转发 TCP。A 端默认仅限本机访问。开启「允许局域网访问」后，其他设备可通过 A 端的局域网 IP 和本地端口连接。B 端目标始终为 127.0.0.1。</p>
 </dialog>
 <dialog id="settings">
@@ -165,7 +203,7 @@
    <div class="field"><label for="UDP">UDP 直连端口</label><div class="input"><input id="UDP" inputmode="numeric" maxlength="5"></div></div>
    <div class="field"><label for="Router">路由器网关</label><div class="input"><input id="Router" placeholder="留空自动识别" maxlength="15"></div></div>
   </div>
-  <p class="hint">请在 Windows 防火墙中允许 ptun 使用此 UDP 端口。</p>
+  <p class="hint">请在系统防火墙中允许 ptun 使用此 UDP 端口。</p>
  </div>
  <p class="validation" id="settingsError" role="alert"></p>
  <div class="actions"><button class="secondary" data-dismiss id="settingsCancel">取消</button><button id="apply" class="primary">保存设置</button></div>

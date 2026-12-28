@@ -10,15 +10,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-type processOwner struct {
-	PID     uint32
-	Process string
-}
-
-type tcpPair struct {
-	local, remote netip.AddrPort
-}
-
 var getTCPTable = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("GetExtendedTcpTable")
 
 // Look up only the opposite side of this session's TCP sockets. A remote

@@ -19,9 +19,17 @@ import (
 	"github.com/quic-go/quic-go"
 )
 
-// Only structured, locally defined messages reach the UI. Neither child output
-// nor the FRP password is part of a snapshot.
+// Published reports are immutable, so status snapshots can share them.
+type firewallReport struct {
+	Code, Program, Interface, Profile, OtherProfile, ID string
+	Port, Index                                         int
+}
+
+// Only structured, locally defined messages reach the UI. Neither raw child
+// output nor the FRP password is part of a snapshot.
 type status struct {
+	Firewall                             *firewallReport `json:",omitempty"`
+	Speed                                *speedResult
 	Running, Stopping, Mapped, Exchanged bool
 	Ports                                map[int]portStatus
 	FRP, Error                           string
@@ -45,6 +53,10 @@ type laneSlot struct {
 	waiting string // empty for unoccupied server slots
 }
 type session struct {
+	shareCtx                         context.Context
+	sharePort                        int
+	clientCtx                        context.Context
+	cancelSpeed                      context.CancelFunc
 	mu                               sync.Mutex
 	ownerMu                          sync.Mutex
 	state                            status
@@ -81,6 +93,11 @@ func (s *session) snapshot() status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v := s.state
+	if v.Speed != nil {
+		cp := *v.Speed
+		cp.Lanes = append([]speedLane(nil), cp.Lanes...)
+		v.Speed = &cp
+	}
 	v.Ports = maps.Clone(v.Ports)
 	v.Events = append([]string(nil), v.Events...)
 	v.Mapped = v.Running && time.Since(s.lastMapping) < 45*time.Second
@@ -329,8 +346,8 @@ func (s *session) withSignal(ctx context.Context, dir string, c settings, lookup
 	if err != nil {
 		return err
 	}
-	if _, err := os.Stat(filepath.Join(filepath.Dir(self), "frpc.exe")); err != nil {
-		return errors.New("未找到同目录的 frpc.exe，请完整解压 ptun 压缩包")
+	if _, err := os.Stat(filepath.Join(filepath.Dir(self), "frpc"+exeSuffix)); err != nil {
+		return errors.New("未找到同目录的 frpc" + exeSuffix + "，请完整解压 ptun 压缩包")
 	}
 	// STCP listens only on loopback. A and B don't need matching local ports.
 	l, err := net.Listen("tcp4", loopback(0))
@@ -384,6 +401,7 @@ func (s *session) launch(dir string, c settings) {
 	s.cancel = cancel
 	s.state.Running = true
 	if c.Role == "B" {
+		s.shareCtx, s.sharePort = ctx, c.UDP
 		s.event(fmt.Sprintf("共享 %d 个 TCP 服务，使用 UDP %d 直连", len(c.active()), c.UDP))
 	} else {
 		s.event(fmt.Sprintf("已配置 %d 路 QUIC", c.Lanes))

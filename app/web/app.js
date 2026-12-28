@@ -1,3 +1,5 @@
+import { speedDialog } from './speed.js';
+import { firewallDialog } from './firewall.js';
 import { request } from './api.js';
 import { servicePicker } from './service-picker.js';
 import { connectionDialog } from './connections.js';
@@ -16,6 +18,13 @@ const icon=(node,name)=>{
  node.innerHTML='<svg aria-hidden="true"><use href="#i-'+name+'"></use></svg>';
 };
 let config, state={}, busy=false, dirty=false, toastTimer, formError='';
+const speed=speedDialog($,rpc);
+const windows=document.documentElement.dataset.os==='windows';
+const firewall=firewallDialog($,()=>revision);
+if(document.documentElement.dataset.os==='linux'){
+ text('trayNote','请保持 ptun 进程运行，可从启动终端重新打开管理地址');
+ text('backgroundHelp','关闭标签页后隧道继续运行。通过启动终端中的地址重新打开管理页，按 Ctrl+C 退出程序。');
+}
 const server=()=>config.Role==='B';
 let lanes=4,editing=-1,removing=-1,tableKey='',lookup;
 const rules=()=>server()?config.Services:config.Mappings;
@@ -180,7 +189,7 @@ function render(){
  let desc=!config.Host||!config.Token?'首次使用，请先在设置中配置 FRP 服务器。':
  !paired?'粘贴 B 端的配对码，完成设备配对。':
  count?(b?'准备共享 '+count+' 个本机服务。':'已启用 '+count+' 条映射，可以开始连接。'):
- (b?'添加并启用要共享的本机服务。':'点击「添加映射端口」选择 B 端服务。');
+ (b?'未共享端口，可直接开始共享以供 A 端测速。':'可直接连接测速，也可先添加端口映射。');
  let issue=formError||(!dirty && state.Error)||'';
  if(!running && state.Error && !dirty){title='启动失败';desc='请根据提示调整配置后重试。';phase='problem'}
  if(running) {
@@ -188,14 +197,14 @@ function render(){
   const frpProblem={auth:'FRP 认证失败，请停止后检查 Token。',unreachable:'服务器连接失败，正在重试。请检查地址和端口。',conflict:'STCP 启动失败，请检查配对码是否在其他共享端使用。',restart:'frpc 异常退出，正在自动重启。'}[state.FRP];
   if(direct){
    phase='direct';title='已直连';desc=b?'已共享 '+count+' 个本机服务':
-    count?'已启用 '+count+' 条端口映射':'点击「添加映射端口」选择 B 端服务。';
+    count?'已启用 '+count+' 条端口映射':'可在下方测速，或添加端口映射。';
    if(frpProblem) issue=frpProblem+' 当前直连仍可用。';
   }else if(frpProblem){
    title='地址通道异常';desc=frpProblem;phase='problem';
   }else if(state.Lanes?.some(l=>l.State==='timeout'||l.State==='reconnecting')){
    title='正在恢复直连';desc=b?'等待访问端重新连接。':'暂无健康连接，正在自动重试。';
   }else if(state.Exchanged){
-   title='正在直连';desc='地址已交换。若长时间未连接，请检查 B 端的 UDP 放行规则。';
+   title='正在直连';desc=b&&windows?'地址已交换。若一直未连接，点击「检查防火墙」排查 UDP '+config.UDP+'。':'地址已交换。若长时间未连接，请检查 B 端的 UDP 放行规则。';
   }else if(state.FRP!=='ready'){
    title='正在连接';desc=state.FRP==='login'?'FRP 登录成功，正在建立地址通道。':'正在登录 FRP 服务器…';
   }else if(b && !state.Mapped){
@@ -213,6 +222,8 @@ function render(){
  $('toggle').classList.toggle('stop',running);
  $('toggle').querySelector('span').textContent=running?(b?'停止共享':'停止连接'):(b?'开始共享':'开始连接');
  icon($('toggle').querySelector('i'),running?'stop':'play');
+ speed(state,b);
+ firewall(state,windows&&b&&running&&!state.Stopping&&!busy,syncError);
  const list=state.Lanes||[];
  $('stats').hidden=!running||(!direct&&!list.length);
  if(!$('stats').hidden){
@@ -244,7 +255,6 @@ async function perform(action){
  if(!config||busy)return;
  if(action==='start'){
   if(!config.Host||!config.Token){openSettings();return}
-  if(server()&&!enabled().length){if(!rules().length)openRule();else toast('请先启用一个端口');return}
  }
  busy=true;formError='';render();
  try{

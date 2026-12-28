@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -28,6 +27,7 @@ func requireOK(t *testing.T, err error) {
 	}
 }
 func TestPairAndProtection(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	c := defaults()
 	c.Pair = newPair()
 	c.Token = "test | token = {{ .Envs.TEST }} \\\" 中文"
@@ -98,9 +98,9 @@ func localFRPS(t *testing.T, c settings) {
 	file := filepath.Join(t.TempDir(), "server.toml")
 	source := fmt.Sprintf("bindAddr=\"127.0.0.1\"\nbindPort=%d\nlog.level=\"error\"\nauth.token={{ .Envs.TEST_FRPS_VALUE }}\n", c.Port)
 	requireOK(t, os.WriteFile(file, []byte(source), 0600))
-	cmd := exec.CommandContext(t.Context(), filepath.Join(filepath.Dir(self), "frps.exe"), "-c", file)
+	cmd := exec.CommandContext(t.Context(), filepath.Join(filepath.Dir(self), "frps"+exeSuffix), "-c", file)
 	cmd.Env = append(os.Environ(), fmt.Sprintf("TEST_FRPS_VALUE=%q", c.Token))
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	configureChild(cmd)
 	requireOK(t, cmd.Start())
 	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
 	time.Sleep(400 * time.Millisecond)
@@ -172,17 +172,7 @@ func TestDesktopTunnel(t *testing.T) {
 	c.Mappings[0].Target = target.Addr().(*net.TCPAddr).Port
 	bc.Services = []mapping{{Target: c.Mappings[0].Target, Enabled: true}}
 	b := makeSession()
-	b.discover = func(ctx context.Context, tr *quic.Transport, update func(netip.AddrPort)) {
-		ep := netip.MustParseAddrPort(loopback(tr.Conn.LocalAddr().(*net.UDPAddr).Port))
-		for ctx.Err() == nil {
-			update(ep)
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(10 * time.Second):
-			}
-		}
-	}
+	b.discover = publishLoopback
 	bd, ad := t.TempDir(), t.TempDir()
 	b.launch(bd, bc)
 	defer finish(t, b)
@@ -224,4 +214,16 @@ func TestDesktopTunnel(t *testing.T) {
 		}
 	}
 	t.Log("child processes stopped and local port released")
+}
+
+func publishLoopback(ctx context.Context, tr *quic.Transport, update func(netip.AddrPort)) {
+	ep := netip.MustParseAddrPort(loopback(tr.Conn.LocalAddr().(*net.UDPAddr).Port))
+	for ctx.Err() == nil {
+		update(ep)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(10 * time.Second):
+		}
+	}
 }

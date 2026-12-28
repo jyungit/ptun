@@ -13,33 +13,11 @@ import (
 	"os"
 	"strings"
 	"time"
-	"unsafe"
-
-	"golang.org/x/sys/windows"
 )
 
 type identity struct {
 	Public []byte
 	Sealed []byte
-}
-
-// Windows DPAPI ties each private key to its own Windows user account.
-func protect(src []byte, encrypt bool) ([]byte, error) {
-	if len(src) == 0 {
-		return nil, errors.New("missing key")
-	}
-	input := windows.DataBlob{Size: uint32(len(src)), Data: &src[0]}
-	var out windows.DataBlob
-	op := windows.CryptProtectData
-	if !encrypt {
-		if err := windows.CryptUnprotectData(&input, nil, nil, 0, nil, windows.CRYPTPROTECT_UI_FORBIDDEN, &out); err != nil {
-			return nil, err
-		}
-	} else if err := op(&input, nil, nil, 0, nil, windows.CRYPTPROTECT_UI_FORBIDDEN, &out); err != nil {
-		return nil, err
-	}
-	defer windows.LocalFree(windows.Handle(unsafe.Pointer(out.Data)))
-	return append([]byte(nil), unsafe.Slice(out.Data, out.Size)...), nil
 }
 
 func readIdentity(create bool) (id identity, err error) {

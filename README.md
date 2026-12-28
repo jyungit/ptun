@@ -1,8 +1,14 @@
 # ptun
 
-Windows x64 点对点 TCP 隧道。两端用 FRP STCP 交换连接地址，多个本地 TCP 端口共享一组 QUIC 连接。参见 [使用说明](docs/README.md)、[主界面](docs/ptun-preview.png)、[添加映射端口](docs/ptun-services.png) 和 [设置](docs/ptun-settings.png)。
+适用于 Windows x64 和 Ubuntu 24.04+ x86_64 的点对点 TCP 隧道。两端用 FRP STCP 交换连接地址，多个本地 TCP 端口共享一组 QUIC 连接。参见 [使用说明](docs/README.md)、[主界面](docs/ptun-preview.png)、[添加映射端口](docs/ptun-services.png) 和 [设置](docs/ptun-settings.png)。
 
-双击 **ptun.exe** 会在默认浏览器打开管理页。关闭标签页后隧道继续运行，单击托盘图标或再次运行程序即可重新打开。右键托盘图标可退出程序。
+两端使用 v0.2.0 或更高版本，直连后在 A 端点击 **直连测速**，可以按线路数比较下载和上传速度，无需配置 TCP 服务或映射。详见[测速口径](docs/README.md#直连测速)。
+
+Ubuntu 解压后在终端执行 `./ptun`，打开打印的本机地址。无桌面环境可使用 [SSH 本地转发](docs/README.md#ubuntu-启动)。
+
+Windows 双击 **ptun.exe** 会在默认浏览器打开管理页。关闭标签页后隧道继续运行，单击托盘图标或再次运行程序即可重新打开。右键托盘图标可退出程序。
+
+Windows B 端开始共享后，如果一直显示「正在直连」，点击 **检查防火墙**。确认程序、网卡、网络类型和 UDP 端口后，可以在管理页申请放行。详见[检查 Windows 防火墙](docs/README.md#检查-windows-防火墙)。
 
 在 A 端填好 FRP 配置并粘贴配对码后，打开 **添加映射端口** 即可选择 B 端已启用的服务。弹窗每次打开时获取一次列表。选择服务会自动填入名称和端口，本地端口可以调整。隧道运行期间也能添加新映射。
 
@@ -49,7 +55,9 @@ A 端的映射默认仅本机可用。需要其他设备访问时，为对应映
 .\build.ps1
 ```
 
-输出程序为 `dist\ptun\ptun.exe`，版本号由 `app/VERSION` 统一管理。构建脚本生成 `dist\ptun-v<版本号>-win64.zip` 并保留 `dist\ptun-win64.zip`。构建脚本优先使用 `.tools\go\bin\go.exe`，也支持系统 PATH 中的 Go 1.26.12。图标资源工具 rsrc 的版本已固定在 Go 模块中。默认使用 `.tools\frp\frpc.exe`，也可以传入 `-Frpc` 指定 FRP 0.71.0 客户端。
+在 Windows PowerShell 7.4+ 下运行 `.\build.ps1 -WithLinux` 可同时生成 `dist/ptun-v<版本号>-linux-amd64.tar.gz`，含可执行的 ptun 和 frpc。首次构建自动下载并核验官方 FRP 0.71.0 Linux amd64 包，也可事先将压缩包放在 `.tools/frp-linux.tar.gz`。在 Ubuntu 本机开发可用 Go 1.26.12 运行 `go test ./...`、`go build -o ptun ./app`，运行时将对应平台的 frpc 放到 ptun 旁。
+
+Windows 输出程序为 `dist\ptun\ptun.exe`，版本号由 `app/VERSION` 统一管理。构建脚本生成 `dist\ptun-v<版本号>-win64.zip` 并保留 `dist\ptun-win64.zip`。构建脚本优先使用 `.tools\go\bin\go.exe`，也支持系统 PATH 中的 Go 1.26.12。图标资源工具 rsrc 的版本已固定在 Go 模块中。默认使用 `.tools\frp\frpc.exe`，也可以传入 `-Frpc` 指定 FRP 0.71.0 客户端。
 
 ## 验证
 

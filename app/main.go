@@ -38,7 +38,7 @@ func main() {
 	allowLAN := flag.Bool("allow-lan", false, "listen on all IPv4 interfaces for the A TCP port")
 	parallel := flag.Int("lanes", 4, "QUIC connections (1-8)")
 	target := flag.Int("target", 5173, "B service port")
-	frpcConfig := flag.String("frpc-config", "", "manage sibling frpc.exe with a dedicated STCP config")
+	frpcConfig := flag.String("frpc-config", "", "manage sibling frpc with a dedicated STCP config")
 	signalPort := flag.Int("signal-port", 45174, "loopback TCP port for address exchange via STCP")
 	flag.Parse()
 	if *port < 1 || *port > 65535 {
@@ -66,7 +66,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	err = withFRPC(ctx, tc, *server, *frpcConfig, *signalPort, func(ctx context.Context, store *endpointStore) error {
 		if *server {
@@ -165,7 +165,7 @@ func serve(ctx context.Context, tc *tls.Config, opts settings, store *endpointSt
 					return
 				}
 				wg.Go(func() {
-					group := g.join(s, index+1)
+					group := g.join(lifetime, s, path)
 					if group == nil {
 						return
 					}
@@ -203,16 +203,7 @@ func bindLocal(ctx context.Context, m mapping) (*net.TCPListener, error) {
 	var lc net.ListenConfig
 	if m.AllowLAN {
 		local = fmt.Sprintf("0.0.0.0:%d", m.Local)
-		// On Windows a wildcard bind can otherwise coexist with another
-		// service on 127.0.0.1, sending local and LAN clients to different apps.
-		lc.Control = func(_, _ string, c syscall.RawConn) error {
-			const soExclusiveAddrUse = ^syscall.SO_REUSEADDR // WinSock2.h
-			var sockErr error
-			err := c.Control(func(fd uintptr) {
-				sockErr = syscall.SetsockoptInt(syscall.Handle(fd), syscall.SOL_SOCKET, soExclusiveAddrUse, 1)
-			})
-			return errors.Join(err, sockErr)
-		}
+		exclusiveLAN(&lc)
 	}
 	l, err := lc.Listen(ctx, "tcp4", local)
 	if err != nil {
@@ -251,11 +242,13 @@ func client(ctx context.Context, tc *tls.Config, opts settings, sess *session) e
 		pool = makeSession()
 	}
 	pool.mu.Lock()
+	pool.clientCtx = ctx
 	pool.lanes = make([]laneSlot, opts.Lanes)
 	for i := range pool.lanes {
 		pool.lanes[i].waiting = "connecting"
 	}
 	pool.mu.Unlock()
+	defer func() { pool.mu.Lock(); pool.clientCtx = nil; pool.mu.Unlock() }()
 	var next atomic.Uint32
 	for i := range opts.Lanes {
 		wg.Go(func() {

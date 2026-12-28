@@ -9,6 +9,15 @@ import (
 	"time"
 )
 
+type processOwner struct {
+	PID     uint32
+	Process string
+}
+
+type tcpPair struct {
+	local, remote netip.AddrPort
+}
+
 // One local TCP socket and its own streams. Nothing here goes on the wire or
 // into the profile. Upload always means A to B, including on the sharing end.
 type flow struct {

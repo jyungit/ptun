@@ -68,9 +68,7 @@ func TestRulesAndLanes(t *testing.T) {
 	c.Services[0].Enabled = false
 	requireOK(t, c.check(true))
 	c.Services[1].Enabled = false
-	if c.check(true) == nil {
-		t.Fatal("no enabled services accepted")
-	}
+	requireOK(t, c.check(true)) // A speed test needs no port mappings.
 	c.Services[0].Target = 65536
 	if c.check(false) == nil {
 		t.Fatal("invalid service accepted")

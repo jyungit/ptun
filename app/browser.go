@@ -9,11 +9,12 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"runtime"
 	"strings"
 	"time"
 )
 
-//go:embed web/app.js web/service-picker.js web/connections.js web/api.js web/style.css web/logo.svg
+//go:embed web/app.js web/service-picker.js web/connections.js web/api.js web/speed.js web/firewall.js web/style.css web/logo.svg
 var frontend embed.FS
 
 //go:embed web/index.html
@@ -94,8 +95,15 @@ func (a *application) execute(req uiRequest) (uiResponse, error) {
 		return result, nil
 	}
 	defer a.mu.Unlock()
+	if req.Action == "firewallCheck" || req.Action == "firewallAllow" {
+		if req.Revision != a.revision || a.current == nil {
+			return uiResponse{}, errors.New("共享已更改，请刷新后重新检查。")
+		}
+		err := a.current.firewall(req.Action, req.ID)
+		return uiResponse{Data: a.current.snapshot().Firewall, Revision: a.revision, Version: version}, err
+	}
 	mutating := req.Action == "save" || req.Action == "start" || req.Action == "map" || req.Action == "stop"
-	if mutating && req.Revision != a.revision {
+	if (mutating || req.Action == "speedStart" || req.Action == "speedCancel") && req.Revision != a.revision {
 		return uiResponse{}, errors.New("其他页面已更新配置，请刷新后重试。")
 	}
 	data, err := a.call(req.Action, req.Config)
@@ -106,7 +114,7 @@ func (a *application) execute(req uiRequest) (uiResponse, error) {
 }
 
 func (a *application) handler(host, token string) http.Handler {
-	page := strings.NewReplacer("__PTUN_VERSION__", version, "<!--NETWORK-->", networkSVG, "<!--LOGO-->", logoSVG).Replace(uiHTML)
+	page := strings.NewReplacer("__PTUN_VERSION__", version, "__PTUN_OS__", runtime.GOOS, "<!--NETWORK-->", networkSVG, "<!--LOGO-->", logoSVG).Replace(uiHTML)
 	root, _ := fs.Sub(frontend, "web")
 	assets := http.FileServerFS(root)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

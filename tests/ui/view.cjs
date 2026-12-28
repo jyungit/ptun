@@ -19,6 +19,7 @@ async function main() {
     page.on('pageerror', (e) => errors.push(e.message))
     const version = fs.readFileSync(path.join(root, 'app', 'VERSION'), 'utf8').trim()
     const html = read('index.html')
+      .replaceAll('__PTUN_OS__', 'windows')
       .replaceAll('__PTUN_VERSION__', version)
       .replace('<!--LOGO-->', read('logo.svg'))
       .replace('<!--NETWORK-->', read('network.svg'))
@@ -42,7 +43,7 @@ async function main() {
       { Name: '开发环境', Target: 5173 },
       { Name: '文件服务', Target: 8080 },
     ]
-    let polls = 0, disconnected = []
+    let polls = 0, disconnected = [], approvals = 0
     const sessions = ['chrome.exe', '', 'msedge.exe', 'git.exe'].map((Process,i) => ({
       ID:'connection-'+i, Process, PID:Process ? 3341+i : 0,
       Source:(Process?'127.0.0.1:':'192.168.1.105:')+(51100+i),
@@ -66,6 +67,27 @@ async function main() {
           break
         case 'status':
           Data = state
+          break
+        case 'firewallCheck':
+          assert.equal(Revision,revision)
+          assert.equal(settings.Role,'B')
+          Data = state.Firewall = {Code:'profile',ID:'scope',Interface:'WLAN',Profile:'Private',OtherProfile:'Public',
+            Program:'C:\\Tools\\ptun\\ptun.exe',Port:settings.UDP}
+          break
+        case 'firewallAllow':
+          assert.equal(Revision,revision)
+          assert.equal(ID,'scope')
+          assert.equal(Config,undefined)
+          approvals++
+          Data = state.Firewall = {...state.Firewall,Code:'applying',ID:''}
+          break
+        case 'speedStart':
+          assert.equal(Revision,revision)
+          assert.equal(Config.Lanes,2)
+          state.Speed={Phase:'download',DownloadMS:2000,Lanes:[1,2].map(Number=>({Number,Download:12500000,Upload:0}))}
+          break
+        case 'speedCancel':
+          state.Speed.Phase='cancelled'
           break
         case 'connections':
           assert.equal(Port, 15173)
@@ -161,6 +183,41 @@ async function main() {
     await id('toast').waitFor({ state: 'visible' })
     await id('toast').waitFor({ state: 'hidden' })
     await shot('b')
+    assert.ok(await id('openFirewall').isHidden())
+    await id('toggle').click()
+    await page.waitForSelector('#toggle.stop')
+    state = {...state, Paths:0, Lanes:[]}
+    await id('openFirewall').click()
+    await id('firewallAllow').waitFor()
+    assert.equal(await id('firewallResult').innerText(),'网络类型不匹配')
+    assert.match(await id('firewallHint').innerText(),/专用网络.*公用网络/)
+    assert.equal(await id('firewallNetwork').innerText(),'WLAN · 专用')
+    assert.equal(await id('firewallPort').innerText(),'UDP 45175')
+    await shot('firewall')
+    await page.setViewportSize({width:360, height:740})
+    assert.ok(await id('firewall').evaluate(el=>el.scrollWidth<=el.clientWidth))
+    await shot('firewall-narrow')
+    await page.keyboard.press('Escape')
+    assert.equal(approvals,0)
+    await id('openFirewall').click()
+    await id('firewallAllow').click()
+    await page.waitForFunction(()=>document.querySelector('#firewallResult').textContent.includes('正在申请'))
+    state.Firewall.Code='cancelled'
+    await page.waitForFunction(()=>document.querySelector('#firewallResult').textContent==='已取消授权')
+    assert.ok(await id('firewallAllow').isHidden())
+    await id('firewallRetry').click()
+    await id('firewallAllow').click()
+    await page.waitForFunction(()=>document.querySelector('#firewallResult').textContent.includes('正在申请'))
+    state.Firewall.Code='verified'
+    await page.waitForFunction(()=>document.querySelector('#firewallResult').textContent.includes('复查通过'))
+    assert.equal(await id('title').innerText(),'正在直连')
+    state.Paths=1
+    await page.waitForFunction(()=>document.querySelector('#firewallResult').textContent==='已直连')
+    await page.keyboard.press('Escape')
+    assert.ok(await id('openFirewall').isHidden())
+    assert.equal(approvals,2)
+    await page.setViewportSize({width:1024,height:810})
+    await id('toggle').click()
     await id('roleA').click()
     assert.equal(calls, 0)
     await id('add').click()
@@ -325,6 +382,24 @@ async function main() {
     assert.equal(await page.locator('#connectionRows tr').count(),0)
     assert.equal(await page.locator('#laneStats li').count(), 4)
     assert.equal(await id('rtt').innerText(), '24 ms')
+    await id('openSpeed').click()
+    await id('speedCount').selectOption('2')
+    await id('speedRun').click()
+    await page.waitForFunction(()=>document.querySelector('#downRate').textContent==='100.00')
+    assert.equal(await id('downBytes').innerText(),'12.50 MB/s')
+    await id('speedRun').click()
+    await page.waitForFunction(()=>document.querySelector('#speedStatus').textContent.includes('已取消'))
+    await id('speedRun').click()
+    await page.waitForFunction(()=>document.querySelector('#speedStatus').textContent.includes('正在下载'))
+    Object.assign(state.Speed,{Phase:'done',DownloadMS:5000,UploadMS:5000,
+      Lanes:[1,2].map(Number=>({Number,Download:150000000,Upload:31250000}))})
+    await page.waitForFunction(()=>document.querySelector('#upRate').textContent==='100.00')
+    await shot('speed')
+    await page.setViewportSize({width:360,height:740})
+    assert.ok(await id('speed').evaluate(el=>el.scrollWidth<=el.clientWidth))
+    await shot('speed-narrow')
+    await page.keyboard.press('Escape')
+    await page.setViewportSize({width:1024,height:810})
     const healthy = state
     state = { ...healthy, Paths: 2, RTT: 11, Lanes: [
       { Number: 1, State: 'healthy', RTT: 22 },
